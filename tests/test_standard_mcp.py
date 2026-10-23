@@ -10,7 +10,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from agents.agent_orchestrator import GeneralAgent, BillingAgent, Request
+from agents.agent_orchestrator import GeneralAgent, NutritionAgent, Request
 from tooling.mcp_client import MCPServerConfig, StandardMCPClient, tool_alias
 from tooling.tool_manager import MCPToolManager
 from tooling import mcp_server
@@ -20,7 +20,7 @@ def test_stdio_discovery_whitelist_and_agent_tool_roundtrip():
     async def run():
         manager = MCPToolManager(api_key='test')
         config = MCPServerConfig(name='fixture', transport='stdio',
-            allowed_tools=['read_document','dangerous_write'], agents=['general','technical'],
+            allowed_tools=['read_document','dangerous_write'], agents=['general','training'],
             command=sys.executable, args=[str(pathlib.Path(__file__).with_name('mcp_fixture_server.py'))])
         client = StandardMCPClient(manager,[config])
         try:
@@ -46,7 +46,7 @@ def test_stdio_discovery_whitelist_and_agent_tool_roundtrip():
             ])))
             general = GeneralAgent(llm,'test-model')
             general.set_shared_tools(client.agent_tools())
-            billing = BillingAgent(llm,'test-model')
+            billing = NutritionAgent(llm,'test-model')
             billing.set_shared_tools(client.agent_tools())
             assert alias in general.get_tools() and alias not in billing.get_tools()
             result = await general._call_llm(Request(message='读取资料',user_id='u',conv_id='c'))

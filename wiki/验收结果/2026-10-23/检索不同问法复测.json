@@ -1,0 +1,110 @@
+[
+  {
+    "topic": "training",
+    "question": "训练的组和次是什么意思",
+    "rewritten": [
+      "训练的组和次是什么意思",
+      "健身训练中“组”和“次”的术语定义",
+      "set（组）与 rep/repetition（次）在训练中的含义和区别",
+      "力量训练中组数与重复次数是什么意思"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "组和次分别是什么意思",
+      "渐进增加训练挑战的含义",
+      "为什么训练安排要考虑休息"
+    ],
+    "passed": true
+  },
+  {
+    "topic": "nutrition",
+    "question": "蛋白质有什么作用",
+    "rewritten": [
+      "蛋白质有什么作用",
+      "蛋白质 生理功能 作用 定义",
+      "蛋白质 构成组织 修复 酶 激素 免疫功能",
+      "protein functions in the human body 蛋白质有什么作用"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "蛋白质的基本作用",
+      "蛋白质与蛋白补充剂的关系",
+      "训练饮食不只有蛋白质"
+    ],
+    "passed": true
+  },
+  {
+    "topic": "training",
+    "question": "什么是延迟性肌肉酸痛DOMS",
+    "rewritten": [
+      "什么是延迟性肌肉酸痛DOMS",
+      "延迟性肌肉酸痛 DOMS 定义",
+      "Delayed Onset Muscle Soreness DOMS 是什么 概念",
+      "DOMS 延迟性肌肉酸痛 同义名称 常见描述"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "什么是延迟性肌肉酸痛",
+      "为什么训练安排要考虑休息",
+      "渐进增加训练挑战的含义"
+    ],
+    "passed": true
+  },
+  {
+    "topic": "training",
+    "question": "DOMS是什么",
+    "rewritten": [
+      "DOMS是什么",
+      "DOMS 定义 是什么 延迟性肌肉酸痛",
+      "delayed onset muscle soreness 概念 定义",
+      "DOMS 全称 同义名称 运动后肌肉酸痛"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "什么是延迟性肌肉酸痛",
+      "为什么训练安排要考虑休息",
+      "渐进增加训练挑战的含义"
+    ],
+    "passed": true
+  },
+  {
+    "topic": "training",
+    "question": "延迟性肌肉酸痛是什么意思",
+    "rewritten": [
+      "延迟性肌肉酸痛是什么意思",
+      "延迟性肌肉酸痛 定义 是什么",
+      "迟发性肌肉酸痛 运动后肌肉酸痛 同义名称",
+      "Delayed Onset Muscle Soreness DOMS 定义 是什么"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "什么是延迟性肌肉酸痛",
+      "为什么训练安排要考虑休息",
+      "渐进增加训练挑战的含义"
+    ],
+    "passed": true
+  },
+  {
+    "topic": "training",
+    "question": "训练后第二天才肌肉酸痛，这种现象叫什么",
+    "rewritten": [
+      "训练后第二天才肌肉酸痛，这种现象叫什么",
+      "延迟性肌肉酸痛 定义 训练后第二天肌肉酸痛",
+      "delayed onset muscle soreness DOMS 中文名称",
+      "运动后第二天肌肉酸痛 现象 常见叫法"
+    ],
+    "success": true,
+    "reranked": true,
+    "top3": [
+      "什么是延迟性肌肉酸痛",
+      "全身训练与分化训练的概念",
+      "组和次分别是什么意思"
+    ],
+    "passed": true
+  }
+]

@@ -17,9 +17,9 @@ async def main():
     memory = MemoryManager.__new__(MemoryManager)
     memory._redis, memory._request_locks = redis, KeyedLocks()
     memory.get_context = AsyncMock(return_value=SimpleNamespace(recent_messages=[],to_prompt_text=lambda:''))
-    intent = SimpleNamespace(intent=IntentCategory.TECHNICAL_LOGIN,intent_group='technical',entities={'error_code':['401']},urgency=UrgencyLevel.MEDIUM,confidence=.9,source_scores={})
+    intent = SimpleNamespace(intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',entities={'error_code':['401']},urgency=UrgencyLevel.MEDIUM,confidence=.9,source_scores={})
     request_id = uuid.uuid4().hex
-    orch = SimpleNamespace(recognize_intent=AsyncMock(return_value=intent), run=AsyncMock(return_value=OrchestratorResult(request_id=request_id,response='ok',agent_type=AgentType.TECHNICAL,intent=intent.intent)), get_tool_trace=lambda rid: {'request_id':rid,'tool_calls':[{'input':{'api_key':'must-remove'}}]})
+    orch = SimpleNamespace(recognize_intent=AsyncMock(return_value=intent), run=AsyncMock(return_value=OrchestratorResult(request_id=request_id,response='ok',agent_type=AgentType.TRAINING,intent=intent.intent)), get_tool_trace=lambda rid: {'request_id':rid,'tool_calls':[{'input':{'api_key':'must-remove'}}]})
     api._memory, api._orchestrator, api._profile_updater, api._monitor = memory, orch, None, None
     token='regression-token-with-at-least-24-characters'
     os.environ['ECHOMIND_API_TOKENS']=json.dumps({token:{'user_id':user,'role':'user'}})

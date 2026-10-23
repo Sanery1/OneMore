@@ -21,7 +21,7 @@ except ModuleNotFoundError:
 
 import api.main as api
 from agents.agent_orchestrator import (
-    AgentOrchestrator, AgentType, BillingAgent, GeneralAgent, TechnicalAgent,
+    AgentOrchestrator, AgentType, NutritionAgent, GeneralAgent, TrainingAgent,
     ResponseComposer,
 )
 from agents.tools import AgentToolSpec
@@ -38,6 +38,8 @@ def text_response(text="回复完成", stop="end_turn"):
 
 @pytest_asyncio.fixture
 async def services(monkeypatch):
+    from agents.agent_orchestrator import BaseAgent
+    monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: False)
     monkeypatch.setenv("ECHOMIND_ENV", "development")
     monkeypatch.delenv("ECHOMIND_API_TOKENS", raising=False)
     memory = MemoryManager.__new__(MemoryManager)
@@ -49,15 +51,15 @@ async def services(monkeypatch):
     orch = AgentOrchestrator.__new__(AgentOrchestrator)
     orch._pool = {
         kind: [cls(client, "test-model")]
-        for kind, cls in [(AgentType.GENERAL, GeneralAgent), (AgentType.BILLING, BillingAgent),
-                          (AgentType.TECHNICAL, TechnicalAgent)]
+        for kind, cls in [(AgentType.GENERAL, GeneralAgent), (AgentType.NUTRITION, NutritionAgent),
+                          (AgentType.TRAINING, TrainingAgent)]
     }
     orch._composer = ResponseComposer(client, "test-model")
     orch._recent_tool_traces = deque(maxlen=200)
     recognizer = IntentRecognizer.__new__(IntentRecognizer)
 
     async def recognize(message, history=None):
-        return IntentResult(IntentCategory.REFUND, .95, UrgencyLevel.LOW, "billing",
+        return IntentResult(IntentCategory.NUTRITION, .95, UrgencyLevel.LOW, "nutrition",
                             recognizer._extract_entities(message), "test", 0)
 
     orch.recognize_intent = AsyncMock(side_effect=recognize)
@@ -105,7 +107,7 @@ async def test_empty_and_truncated_answers_are_not_recorded_as_complete(services
     model.messages.create.return_value = text_response(text, stop)
     response = await http.post("/chat", json=body())
     assert response.status_code == http_status and response.json()["status"] == status
-    assert orch._pool[AgentType.BILLING][0].stats.success == 0
+    assert orch._pool[AgentType.NUTRITION][0].stats.success == 0
     if status == "partial":
         repeat = await http.post("/chat", json=body())
         assert repeat.json() == response.json()
@@ -194,20 +196,22 @@ async def test_concurrent_retries_execute_once_and_bind_authenticated_identity(s
 
 
 @pytest.mark.asyncio
-async def test_slots_survive_turns_but_reset_for_another_order_or_conversation(services):
+async def test_slots_survive_person_mentions_but_reset_for_new_question_or_conversation(services):
     memory, orch, model, http = services
-    await http.post("/chat", json=body("订单号 #12345，昨天支付99元", "first"))
-    second = await http.post("/chat", json=body("退款多久到？", "second"))
-    assert second.json()["entities"]["order_id"] == ["12345"]
-    assert second.json()["entities"]["amount"] == ["99元"]
-    assert second.json()["entities"]["date"] == ["昨天"]
-    third = await http.post("/chat", json=body("另一笔订单 #67890", "third"))
-    assert third.json()["entities"]["order_id"] == ["67890"]
-    assert not third.json()["entities"]["amount"] and not third.json()["entities"]["date"]
-    other = await http.post("/chat", json=body("退款多久到？", "fourth", "other"))
-    assert not other.json()["entities"]["order_id"]
+    await http.post("/chat", json=body("我是新手，用哑铃练划船", "first"))
+    second = await http.post("/chat", json=body("训练后吃什么？", "second"))
+    assert second.json()["entities"]["equipment"] == ["哑铃"]
+    assert second.json()["entities"]["exercise_name"] == ["划船"]
+    third = await http.post("/chat", json=body("换成帮我父亲问，他用弹力带", "third"))
+    assert third.json()["entities"]["equipment"] == ["弹力带"]
+    assert third.json()["entities"]["experience"] == ["新手"]
+    other = await http.post("/chat", json=body("训练后吃什么？", "fourth", "other"))
+    assert not other.json()["entities"]["equipment"]
     state = json.loads(await memory._redis.get(memory._state_key("u", "c")))
-    assert state["sources"]["order_id"] == third.json()["request_id"]
+    assert state["sources"]["equipment"] == third.json()["request_id"]
+    changed = await http.post("/chat", json=body("换个问题，解释有氧训练", "fifth"))
+    assert not changed.json()["entities"]["equipment"]
+    assert not changed.json()["entities"]["experience"]
 
 
 @pytest.mark.asyncio
@@ -218,11 +222,31 @@ async def test_dialog_evaluation_uses_same_slot_merge_as_chat(services):
     evaluator._orchestrator = orch
     evaluator._judge = SimpleNamespace(judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
     results = await evaluator._evaluate_dialog_case({
-        "turns": ["订单号 #12345，昨天支付99元", "退款多久到？"],
-        "expected_entities": {"order_id": ["12345"], "amount": ["99元"]},
+        "turns": ["我是新手，用哑铃练划船", "训练后吃什么？"],
+        "expected_entities": {"equipment": ["哑铃"], "exercise_name": ["划船"]},
     }, 0)
     assert results[-1].passed and results[-1].metadata["deterministic_checks"]["entities"]
-    assert results[-1].metadata["entities"]["date"] == ["昨天"]
+    assert results[-1].metadata["entities"]["experience"] == ["新手"]
+
+
+@pytest.mark.asyncio
+async def test_chat_passes_internal_semantics_and_unknown_entity_updates(services):
+    from core.intent_recognizer import BusinessAnalysis
+    memory, orch, model, http = services
+    message = "我用壶铃，目标从减脂改成增肌"
+    analysis = BusinessAnalysis.from_dict({
+        "questions": [{"text": message, "topic": "training", "needs_clarification": False, "health_assessment": False}],
+        "entities": {"equipment": ["壶铃"], "goal": ["增肌"]},
+    }, message)
+    orch.recognize_intent = AsyncMock(return_value=IntentResult(
+        IntentCategory.TRAINING, .95, UrgencyLevel.LOW, "training", analysis.entities, "test", 0, analysis=analysis))
+    orch._execute = AsyncMock(wraps=orch._execute)
+    response = await http.post("/chat", json=body(message))
+    assert response.status_code == 200
+    assert response.json()["entities"]["equipment"] == ["壶铃"]
+    assert response.json()["entities"]["goal"] == ["增肌"]
+    assert orch._execute.call_args.args[0].analysis is analysis
+    assert "analysis" not in response.json()
 
 
 def raw_message(index):
@@ -304,7 +328,7 @@ async def test_http_timing_includes_memory_commit_and_metrics_work_without_extra
     original_commit = memory.commit_turn
 
     async def delayed_commit(*args, **kwargs):
-        await asyncio.sleep(.025)
+        await asyncio.sleep(.05)
         return await original_commit(*args, **kwargs)
 
     monkeypatch.setattr(memory, "commit_turn", delayed_commit)

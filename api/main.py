@@ -1,5 +1,5 @@
 """
-EchoMind 智能客服系统 — FastAPI 入口
+FitQNA 健身知识问答系统 — FastAPI 入口
 
 启动时打印小熊饼干图案。
 所有核心组件在 lifespan 中初始化，通过环境变量配置。
@@ -37,8 +37,8 @@ logger = logging.getLogger(__name__)
 BANNER = r"""
     ʕ•ᴥ•ʔ  ʕ•ᴥ•ʔ  ʕ•ᴥ•ʔ
    ╔══════════════════════╗
-   ║   EchoMind  v2.0     ║
-   ║   智能客服 AI 系统    ║
+   ║   FitQNA  v2.0     ║
+   ║   健身知识问答 AI 系统    ║
    ╚══════════════════════╝
     ʕ•ᴥ•ʔ  ʕ•ᴥ•ʔ  ʕ•ᴥ•ʔ
 """
@@ -142,7 +142,7 @@ async def lifespan(app: FastAPI):
         query = params.get("query", "")
         return [{
             "title": "知识库降级结果",
-            "content": f"知识库暂时不可用，未能完成对“{query}”的语义检索。请稍后重试，或转人工客服确认。",
+            "content": f"知识库暂时不可用，未能完成对“{query}”的语义检索。请稍后重新尝试检索。",
             "score": 0.0,
             "fallback": True,
             "error": error,
@@ -157,6 +157,7 @@ async def lifespan(app: FastAPI):
             "properties": {
                 "query": {"type": "string", "minLength": 1, "maxLength": 2000},
                 "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+                "topic": {"type": "string", "enum": ["general", "training", "nutrition"]},
             },
             "required": ["query"],
         },
@@ -201,7 +202,7 @@ async def lifespan(app: FastAPI):
     from core.concurrency import ProfileUpdater
     _profile_updater = ProfileUpdater(_memory, workers=int(os.getenv("PROFILE_UPDATE_WORKERS", "4")))
     _profile_updater.start()
-    logger.info("EchoMind 已就绪")
+    logger.info("FitQNA 已就绪")
     async with standard_mcp_server.session_manager.run():
         try:
             yield
@@ -213,7 +214,7 @@ async def lifespan(app: FastAPI):
             if _memory is not None:
                 await _memory.close()
             configure(None)
-            logger.info("EchoMind 已关闭")
+            logger.info("FitQNA 已关闭")
 
 
 def _refresh_agent_tools():
@@ -242,7 +243,7 @@ from tooling.mcp_server import http_app as standard_mcp_app, server as standard_
 
 # ── FastAPI ───────────────────────────────────────────────────────────────────
 app = FastAPI(
-    title="EchoMind 智能客服",
+    title="FitQNA 健身知识问答",
     version="2.0.0",
     lifespan=lifespan,
     docs_url="/docs",
@@ -412,6 +413,7 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
                 urgency=intent_result.urgency,
                 intent_confidence=intent_result.confidence,
                 conversation_state=getattr(mem_ctx, "state", {}),
+                analysis=getattr(intent_result, "analysis", None),
             )
 
             async def before_unsafe_tool(name):
@@ -515,6 +517,7 @@ class DocInput(BaseModel):
     title:   str
     content: str
     document_id: Optional[str] = None
+    topic: Optional[Literal["general", "training", "nutrition"]] = None
 
 
 class BatchDocInput(BaseModel):
@@ -537,7 +540,7 @@ class EvalDialogInput(BaseModel):
     turns: Optional[List[str]] = Field(default=None, max_length=50)
     user_id: Optional[str] = None
     conv_id: Optional[str] = None
-    expected_agent: Optional[Literal["general", "technical", "billing", "escalation"]] = None
+    expected_agent: Optional[Literal["general", "training", "nutrition", "escalation"]] = None
     expected_intent: Optional[str] = None
     required_tools: List[str] = Field(default_factory=list, max_length=20)
     expected_entities: Dict[str, List[str]] = Field(default_factory=dict)
@@ -560,8 +563,8 @@ async def add_knowledge(body: BatchDocInput):
     ```json
     {
       "documents": [
-        {"title": "退款政策", "content": "用户在购买后 7 天内可以申请无理由退款..."},
-        {"title": "配送说明", "content": "标准配送 3-5 个工作日..."}
+        {"title": "身体活动", "topic": "general", "content": "身体活动的范围...适用条件和来源..."},
+        {"title": "训练术语", "topic": "training", "content": "组与次数的含义...适用条件和来源..."}
       ]
     }
     ```
@@ -762,7 +765,7 @@ app.mount("/mcp", standard_mcp_app)
 # ── 交互式 CLI ────────────────────────────────────────────────────────────────
 async def _cli():
     print(BANNER)
-    print("EchoMind CLI — 输入 quit 退出\n")
+    print("FitQNA CLI — 输入 quit 退出\n")
 
     from agents.agent_orchestrator import AgentOrchestrator, Request
     from memory.conversation_memory import MemoryManager, MsgRole
@@ -800,7 +803,8 @@ async def _cli():
                        chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/tmp/chroma"))
     manager.register(Tool(name="knowledge_search", description="本地知识库检索",
                           handler=kb.search_handler, schema={"type":"object", "properties":{
-                              "query":{"type":"string"}, "top_k":{"type":"integer", "minimum":1}},
+                              "query":{"type":"string"}, "top_k":{"type":"integer", "minimum":1,"maximum":20},
+                              "topic":{"type":"string","enum":["general","training","nutrition"]}},
                               "required":["query"]}, cache_ttl=300, supports_rerank=True))
     bridge = None
     def refresh():
@@ -838,7 +842,7 @@ async def _cli():
             await mem.add_message(user_id, conv_id, MsgRole.USER, msg)
             await mem.add_message(user_id, conv_id, MsgRole.ASSISTANT, result.response)
 
-            print(f"\nEchoMind [{result.agent_type.value}]: {result.response}\n")
+            print(f"\nFitQNA [{result.agent_type.value}]: {result.response}\n")
     finally:
         await bridge.close()
         await manager._client.close()

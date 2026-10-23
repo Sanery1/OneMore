@@ -45,7 +45,7 @@ async def main():
                 return None
             async def recognize_intent(self, message, history=None):
                 contexts.append((message, history))
-                return SimpleNamespace(intent=IntentCategory.REQUEST, intent_group='general',
+                return SimpleNamespace(intent=IntentCategory.FITNESS_GENERAL, intent_group='general',
                                        urgency=None, confidence=1.0, entities={}, source_scores={})
             async def run(self, req):
                 if req.message == 'first':

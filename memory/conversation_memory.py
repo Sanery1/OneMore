@@ -243,14 +243,16 @@ class MemoryManager:
 
         text = self._safe_text("\n".join(f"{m.role.value}: {m.content}" for m in messages[-10:]))
         profile_ctx = json.dumps(current_profile, ensure_ascii=False) if current_profile else "{}"
-        prompt = f"""从以下对话和已有用户画像中提炼或更新用户偏好和关键实体，返回 JSON。
+        prompt = f"""从以下对话和已有用户画像中提炼或更新用户明确表达的健身偏好，返回 JSON。
+仅记录用户本人明确表达的目标、器械和经验；不要推断诊断、身体指标或把代问的其他人信息写成用户事实。
+新信息明确纠正旧信息时以新信息为准，旧客服产品与问题类型不作为健身事实。
 对话:
 {text}
 
 已有画像:
 {profile_ctx}
 
-返回格式: {{"preferences": ["..."], "entities": {{"产品": [], "问题类型": []}}}}"""
+返回格式: {{"preferences": ["..."], "entities": {{"goal": [], "equipment": [], "experience": []}}}}"""
         prompt = self._safe_text(prompt)
 
         try:
@@ -340,7 +342,7 @@ class MemoryManager:
         messages = self._messages_from_raw(snapshot)
         to_compress = messages[:-5]
         text = self._safe_text("\n".join(f"{m.role.value}: {m.content}" for m in to_compress))
-        prompt = self._safe_text(f"用 2-3 句话总结以下对话的关键信息：\n{text}")
+        prompt = self._safe_text(f"用 2-3 句话总结以下健身对话的关键信息。保留最近的明确纠正和否定，区分本人和代问者；用户自述、问题和模型建议不写成确诊事实：\n{text}")
         try:
             resp = await self._client.messages.create(
                 model=self._model, max_tokens=1024, temperature=0.0,
@@ -553,6 +555,7 @@ class MemoryManager:
         prompt = self._safe_text(
             f"""你是对话摘要器。请把下面两段摘要合并为一段不超过 {self.SUMMARY_MAX_CHARS} 个中文字符的摘要。
 保留：用户偏好、关键实体、待办事项、约束条件、未解决问题。
+新信息明确纠正旧信息时优先采用新信息；区分本人和代问者，保留否定，不把伤情自述、问题或模型建议写成诊断结论。
 只输出摘要正文，不要编号，不要解释。
 
 旧摘要:

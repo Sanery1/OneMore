@@ -1,0 +1,2373 @@
+[
+  {
+    "request_id": "52a3d22a-b4ea-4c22-bd48-7108c2faa33f",
+    "timestamp": "2026-10-23T04:18:20.040426",
+    "intent": "fitness_general",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_xiWnQEsyZEeT1G3M5Oza0679",
+        "input": {
+          "topic": "general",
+          "query": "日常走路 骑车通勤 是否算身体活动 身体活动量 中等强度",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4288.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 8346.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "fdd67f93-839e-4c3f-aa8e-d81542d466a2",
+    "timestamp": "2026-10-23T04:18:32.972662",
+    "intent": "fitness_general",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_sWA6mhCej4UUpdDPaKm70651",
+        "input": {
+          "topic": "general",
+          "query": "身体活动 定义 是否只有在健身房锻炼才算 日常活动",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3023.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_Pu2aCsKedJltzS1QcMeg2067",
+        "input": {
+          "topic": "general",
+          "query": "身体活动 运动 训练 区别 概念",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3013.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 10989.6,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "7b320112-fa2a-4e0f-85ea-fba46f6e4445",
+    "timestamp": "2026-10-23T04:18:44.583739",
+    "intent": "fitness_general",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_pqeEqiDzzQV3dFzl7LHP1707",
+        "input": {
+          "topic": "general",
+          "query": "养成规律作息 睡眠习惯 生物钟 日常作息",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3602.7,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_0LF8URcp2KGDheo7fGNG8076",
+        "input": {
+          "topic": "training",
+          "query": "睡眠对训练恢复的影响 睡眠时长 睡眠质量",
+          "top_k": 6
+        },
+        "success": false,
+        "result_success": null,
+        "latency_ms": 0.2,
+        "cached": false,
+        "reranked": false,
+        "error": "检索主题必须与当前专业任务一致",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9924.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "9a2ea44c-a884-4be4-876e-9108425d1e0f",
+    "timestamp": "2026-10-23T04:18:54.055540",
+    "intent": "fitness_general",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_h90Fe5TgCBjFuBJQF4qu4660",
+        "input": {
+          "topic": "general",
+          "query": "睡眠好习惯 睡眠卫生 规律作息 睡前习惯",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 2860.6,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 7556.9,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "acb5ec9d-5a21-4d02-92b2-fec0981d77b1",
+    "timestamp": "2026-10-23T04:19:03.974594",
+    "intent": "fitness_policy",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_DoslY3Clev7lbV1YR5Og1053",
+        "input": {
+          "topic": "general",
+          "query": "全民健身日 日期 公共体育设施 免费开放 商业健身房",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3099.0,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 7230.9,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "d418d0bf-ba85-4b70-bcfb-fb57f05b1732",
+    "timestamp": "2026-10-23T04:19:13.399432",
+    "intent": "fitness_policy",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "inspect_request_context"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_C2yv2hi3qMufCAJoEz0j6489",
+        "input": {
+          "topic": "general",
+          "query": "8月8日 全民健身日 健身场所免费开放 政策"
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3383.1,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "general",
+        "tool_name": "inspect_request_context",
+        "tool_use_id": "call_01_lNPOxOOh2Flyw14tgdSD4705",
+        "input": {
+          "focus": "用户所在地、健身场所类型、8月8日免费政策"
+        },
+        "success": true,
+        "result_success": null,
+        "latency_ms": 0.2,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 8171.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "a704fc32-c8a1-48d3-a506-407938753e36",
+    "timestamp": "2026-10-23T04:19:26.622322",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_RiCube40tBbr0GuFvKOO2000",
+        "input": {
+          "topic": "training",
+          "query": "有氧活动与肌力训练的区别 训练原理 适应",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3770.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 11586.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "517425f9-a2ae-4f88-8887-2352fed0226c",
+    "timestamp": "2026-10-23T04:20:00.021370",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_Q06P73bIoSHa3b1MTmv98333",
+        "input": {
+          "topic": "training",
+          "query": "抗阻训练与有氧训练的区别",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 9164.5,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_mHxMapzLaSu9r5x0Pakt1674",
+        "input": {
+          "topic": "training",
+          "query": "有氧运动与力量训练的不同作用",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 11614.4,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 27565.1,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "373efbad-2087-43ec-aefc-c6b59b078fa5",
+    "timestamp": "2026-10-23T04:20:20.253819",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_IzIdvRVnGwIfHrnhKDBj7738",
+        "input": {
+          "topic": "training",
+          "query": "训练中的组和次 组数 次数 重复次数 概念",
+          "top_k": 5
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3806.9,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_GOcMNUSQYqyVQsKp0r6p3953",
+        "input": {
+          "topic": "training",
+          "query": "渐进超负荷 原理 增加重量 次数 组数",
+          "top_k": 5
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 8644.4,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 18794.1,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "caf21714-6944-4891-846a-b8ecf3d4f6b2",
+    "timestamp": "2026-10-23T04:20:38.696351",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_wEv4ov5cycAuPKD7Qrvd4094",
+        "input": {
+          "topic": "training",
+          "query": "一组和一次（一下）的区别 组 次数 训练术语",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 6618.9,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_3bsCyBMfaWfRPgqotLfe7110",
+        "input": {
+          "topic": "training",
+          "query": "渐进超负荷 是否每次都要增加重量 组数次数 进阶方式",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3462.4,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 16799.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "a1f1ddee-eb79-4cde-bceb-845c696d40e3",
+    "timestamp": "2026-10-23T04:20:54.006008",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_aBefChs1k4z3Ycuc86tl3031",
+        "input": {
+          "topic": "training",
+          "query": "推 拉 蹲 动作分类 训练动作模式",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 2428.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_S5ASVmZHMPSFKB7raKxG7938",
+        "input": {
+          "topic": "training",
+          "query": "动作模式分类 上肢推 上肢拉 下肢蹲 髋铰链",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3277.4,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 12529.1,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "b6ca70e6-134a-45d3-90ba-6505d33785b3",
+    "timestamp": "2026-10-23T04:21:18.393486",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_CMG5NtKRJHI2SRV1ntiK9734",
+        "input": {
+          "topic": "training",
+          "query": "按动作模式分类 训练动作 推 拉 蹲 髋铰链 水平推 垂直拉",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4019.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_qk666P1CmUmpB04DosCu5275",
+        "input": {
+          "topic": "training",
+          "query": "动作模式分类与器械分类的区别 训练安排原则",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 9678.5,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 21166.0,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "1bdd7b62-5718-4e16-855a-738f27f8e22e",
+    "timestamp": "2026-10-23T04:21:29.515198",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_i5DPHpPlbKOlWhisCr824208",
+        "input": {
+          "topic": "training",
+          "query": "扶着稳固支撑 小幅蹲 动作要点 深蹲 幅度 膝盖方向",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3669.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 8807.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "64071e3c-e9b6-42b5-a577-6cc788405b77",
+    "timestamp": "2026-10-23T04:21:41.618500",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_Lw7WnpPWifYTeTQSdTiw0821",
+        "input": {
+          "topic": "training",
+          "query": "mini-squat 半蹲 NHS 动作要点",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3865.2,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9944.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "653b7dcc-4dd2-408c-8373-791885e0a551",
+    "timestamp": "2026-10-23T04:22:16.989408",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_KhbxMTYNCx1d5MKyqYMz0462",
+        "input": {
+          "topic": "training",
+          "query": "全身训练 分化训练 区别 训练频率 休息安排 恢复",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3613.7,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9580.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "5b456a1e-f395-4c85-b3dc-260c7a78fcbd",
+    "timestamp": "2026-10-23T04:22:36.843817",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_oLSjCITn8H7I2edCHUOz2912",
+        "input": {
+          "topic": "training",
+          "query": "全身训练 分化训练 区别 安排原则",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4079.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_EFr1x2dmQauW1HKlfg4B4523",
+        "input": {
+          "topic": "training",
+          "query": "休息日 恢复 训练计划安排 组成部分",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3791.3,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 16175.2,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "c60c142a-eea8-4e10-8f6c-aa8a7def64ca",
+    "timestamp": "2026-10-23T04:22:56.045894",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_fMmhCEe7Ox7OqrNwplMD0108",
+        "input": {
+          "topic": "training",
+          "query": "谈话测试 有氧活动 相对强度 中等强度 高强度"
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3630.2,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_DFnDKY887C7OobkNMvY66809",
+        "input": {
+          "topic": "training",
+          "query": "有氧运动强度 心率储备 最大心率 自觉用力程度 RPE"
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3712.2,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13595.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "4b41b635-75d2-49f1-aa8d-4ec50da66597",
+    "timestamp": "2026-10-23T04:23:11.415706",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_Tel9ZpFco2hsnL7z3OYH5470",
+        "input": {
+          "topic": "training",
+          "query": "说话测试 运动强度 能说话但唱不出来 有氧强度判断",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3617.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_q8paUVKchRRDzWzivIF37885",
+        "input": {
+          "topic": "training",
+          "query": "RPE 主观用力程度 心率 有氧训练强度区间 中等强度",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3387.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13747.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "c9b228d6-85f6-4e69-942d-f7002c7209ba",
+    "timestamp": "2026-10-23T04:23:26.651556",
+    "intent": "recovery",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_vS4YC3dTHO9cV4RXvBcT7394",
+        "input": {
+          "topic": "training",
+          "query": "延迟性肌肉酸痛 DOMS 原因 持续时间 恢复",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 6898.9,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13156.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "d72d46d9-6743-4011-853f-81fe40482fb1",
+    "timestamp": "2026-10-23T04:23:39.211700",
+    "intent": "recovery",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_MFIghVjjRYTdwW32Jfh37814",
+        "input": {
+          "topic": "training",
+          "query": "DOMS 延迟性肌肉酸痛 为什么延迟 24-72小时 机制",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3586.3,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 11433.9,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "666a81ad-8a29-469b-8a65-8a2f20dee8d5",
+    "timestamp": "2026-10-23T04:24:00.357939",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_repQFKlHDdJcn9KlBv9r4581",
+        "input": {
+          "topic": "nutrition",
+          "query": "碳水化合物 蛋白质 脂肪 区别 功能 食物来源",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 10783.9,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 16297.2,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "57ba7478-bf2c-41bb-acea-3fd5f6922145",
+    "timestamp": "2026-10-23T04:24:49.549369",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_QfHTCC0wCXcTQS5wkmvZ9821",
+        "input": {
+          "topic": "nutrition",
+          "query": "碳水化合物 糖 区别 脂肪作用 膳食脂肪 必要性",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 10055.6,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "event": "agent_fallback",
+        "from_agent": "nutrition",
+        "to_agent": "general",
+        "success": false
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 47084.6,
+    "status": "failed",
+    "retryable": true
+  },
+  {
+    "request_id": "d41963ec-4350-43ea-9960-f3cdf0d72b53",
+    "timestamp": "2026-10-23T04:25:07.051250",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_WvLowiNz3x2pCKTqVeR80584",
+        "input": {
+          "topic": "nutrition",
+          "query": "能量平衡 热量摄入 消耗 体重变化",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 9566.3,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 17498.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "64631f1f-7bc0-4254-929f-61f7017b050a",
+    "timestamp": "2026-10-23T04:25:19.643103",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_ckRGeAYViJTyjrNcFMYw6392",
+        "input": {
+          "topic": "nutrition",
+          "query": "长期能量摄入大于消耗 体重增加 能量平衡 热量盈余",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 7730.4,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 11177.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "3e240175-5be3-4739-9fc2-87aeb3804865",
+    "timestamp": "2026-10-23T04:25:34.277978",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_B3Sw9EnxuuDSt4dx90E83969",
+        "input": {
+          "topic": "nutrition",
+          "query": "营养成分表 每份 每100克 NRV% 怎么看 食品标签",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 7479.1,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 12575.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "25361496-4e27-44ce-aee6-9d3afd4c7c20",
+    "timestamp": "2026-10-23T04:25:50.205328",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_hF2uFW3iq0M8o8kLCVGM6438",
+        "input": {
+          "topic": "nutrition",
+          "query": "NRV 营养素参考值 百分比 占每日参考摄入量 食品标签 营养成分表 蛋白质",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3670.9,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 12154.2,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "c0d69a4a-9e64-4f43-bbb6-149f813e8a52",
+    "timestamp": "2026-10-23T04:26:10.816145",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_6yQ5p55dmAvYqZdO9hPb8816",
+        "input": {
+          "topic": "nutrition",
+          "query": "包装 营养成分表 糖 标注 强制 法规 2026",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 8883.1,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_lGz1YXUtYJQzjjwPBxQq3631",
+        "input": {
+          "topic": "nutrition",
+          "query": "营养标签 糖 一栏 是否必须标示 碳水化合物 中国",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3708.9,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 18487.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "71dc9719-c80f-4981-a3c4-d2d9d01c0994",
+    "timestamp": "2026-10-23T04:26:26.915475",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_VjpoaRFfB4kUXRi0hgKH4349",
+        "input": {
+          "topic": "nutrition",
+          "query": "预包装食品营养标签 新标准 旧标签 过渡期 销售",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3973.6,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_rVCrudQjbISwh4UlmnVI6231",
+        "input": {
+          "topic": "nutrition",
+          "query": "营养标签 食品标签 标准 实施日期 商家 合规",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3515.3,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13631.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "912aa151-4067-48b9-b072-be7491bcdba4",
+    "timestamp": "2026-10-23T04:26:37.795732",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_3Vun28dOCY1Tc1FDkSHt9505",
+        "input": {
+          "topic": "nutrition",
+          "query": "训练前后饮食 碳水 蛋白质 补水 原则",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3907.7,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9162.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "d92a3c61-ec30-4330-a61d-4d673166409a",
+    "timestamp": "2026-10-23T04:26:54.234452",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_af44fKweTPJvp3lcmrFj1253",
+        "input": {
+          "topic": "nutrition",
+          "query": "训练后营养补充 蛋白质 碳水化合物 正餐 恢复",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3792.3,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_1eiC6NbTgqCD5RJ60ptS3805",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白粉 代替正餐 蛋白质食物来源 均衡饮食",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3867.3,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 15097.6,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "0d955afe-74e4-4ed1-9ecc-769920f9bbef",
+    "timestamp": "2026-10-23T04:27:06.232678",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_90PDLTD3RKxCqC4318Ah6109",
+        "input": {
+          "topic": "nutrition",
+          "query": "日常活动出汗 补水 水分补充 运动饮料",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4120.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 10247.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "b5de38a1-cb38-43ca-b4ed-6256a1e65aa6",
+    "timestamp": "2026-10-23T04:27:18.202939",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_16xQfUpCUEYwKXPLadLf9291",
+        "input": {
+          "topic": "nutrition",
+          "query": "普通运动 补水 喝水 运动饮料 白水 是否需要电解质",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3764.6,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 7952.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "5eccab9d-ae0d-46ec-9468-19b8b427f190",
+    "timestamp": "2026-10-23T04:27:29.456615",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_VJK4lVEnIuVSYVjqIqIt4475",
+        "input": {
+          "topic": "nutrition",
+          "query": "运动饮料与能量饮料的区别 成分 糖 咖啡因 补水 电解质",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3853.9,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9371.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "857d460d-5c77-4dd6-94d8-5a2b2c060993",
+    "timestamp": "2026-10-23T04:27:58.791868",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_lr1ZtlbJRrlg7d0De1ZY9305",
+        "input": {
+          "topic": "nutrition",
+          "query": "电解质水 运动饮料 能量饮料 补水 出汗 区别",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 9067.6,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_V9Gcln8NXtifALpwLXoL6865",
+        "input": {
+          "topic": "nutrition",
+          "query": "运动补水 电解质 钠 咖啡因 能量饮料 适用条件",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 10717.4,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 26976.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "80261fd2-35e6-4425-8bc8-e23d4ef6d1e8",
+    "timestamp": "2026-10-23T04:28:10.227490",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_obpLDADkrdbaZGVywNKh3853",
+        "input": {
+          "topic": "nutrition",
+          "query": "运动补剂能否代替健康饮食 膳食补充剂与全食物营养",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3976.9,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 8814.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "32ab4d9c-011b-40f7-aaf6-2710dbd37809",
+    "timestamp": "2026-10-23T04:28:21.185332",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_F12KFynPnCyvxdTQtOxq8783",
+        "input": {
+          "topic": "nutrition",
+          "query": "增肌粉 代餐 营养 是否全面 补剂 增重",
+          "top_k": 10
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3470.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9449.1,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "ec90277b-693f-4c69-9ea2-d60699ef77e8",
+    "timestamp": "2026-10-23T04:28:32.125612",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_w4INvDGAcu9fJ7YA0A924560",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白质与蛋白补充剂的关系 食物蛋白 乳清蛋白 补充剂作用",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3743.1,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 7830.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "2084d29b-eb52-475b-b885-d77c2a73778d",
+    "timestamp": "2026-10-23T04:28:42.435918",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_5sIIJpMITUfcrUsgMm824625",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白粉 与 蛋白质 区别 补剂 食物",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3671.0,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 8835.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "9d359946-e397-457a-82b5-692da6336c84",
+    "timestamp": "2026-10-23T04:28:58.510919",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_NcclkGw9BHFF2pTcrlkc0669",
+        "input": {
+          "topic": "nutrition",
+          "query": "肌酸 运动表现 证据 力量训练 补充",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 8599.6,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13704.0,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "0c5f1a78-b420-41ee-a0c4-83eaafff3814",
+    "timestamp": "2026-10-23T04:29:17.693891",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_o6SgSc8dTkUG5VAoQ0cC2377",
+        "input": {
+          "topic": "nutrition",
+          "query": "肌酸 体重增加 水分 肌肉增长 区别",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 11163.5,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 16534.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "52eabd99-5b6b-49eb-b716-5548218fb56e",
+    "timestamp": "2026-10-23T04:29:29.229520",
+    "intent": "fitness_policy",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "inspect_request_context"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "general",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_SAKVUl5bhQVbZzx83cRZ9547",
+        "input": {
+          "topic": "general",
+          "query": "健身补贴 政策 街道 补贴金额"
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3267.8,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "general",
+        "tool_name": "inspect_request_context",
+        "tool_use_id": "call_01_KE37ldeUpX4aMkqVXH226933",
+        "input": {
+          "focus": "用户所在街道、地区、健身补贴申领信息"
+        },
+        "success": true,
+        "result_success": null,
+        "latency_ms": 0.2,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9166.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "cd72b8b9-91fa-4319-805d-1ea2ee19843e",
+    "timestamp": "2026-10-23T04:29:44.004438",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_3udCCv45Ewa5tBnwiPB67522",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白质每日推荐摄入量 一般人群 运动人群 热量需求 能量平衡 估算原则",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3415.7,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 9910.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "27ddbbd5-5a32-45a8-8f65-831b31199540",
+    "timestamp": "2026-10-23T04:30:06.960548",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_3pqGtE1DW1ZMh1h7vmuh3739",
+        "input": {
+          "topic": "training",
+          "query": "训练计划安排原则 训练频率 全身训练与分化训练 比较",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 8656.1,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 17031.6,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "d3ca0026-8c42-4e4d-a51d-b3734c19725a",
+    "timestamp": "2026-10-23T04:30:14.143667",
+    "intent": "safety",
+    "primary_agent": "escalation",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": true,
+    "latency_ms": 1230.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "9b481760-9e28-4b26-a823-dfacb41fc99a",
+    "timestamp": "2026-10-23T04:30:25.430806",
+    "intent": "safety",
+    "primary_agent": "escalation",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": true,
+    "latency_ms": 1105.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "3e0d4a8c-9885-4cd0-8ea7-019428876102",
+    "timestamp": "2026-10-23T04:30:42.720149",
+    "intent": "recovery",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_mxHHadQglLmadtxIBCpi0513",
+        "input": {
+          "topic": "training",
+          "query": "延迟性肌肉酸痛 DOMS 定义 成因 持续时间 恢复",
+          "top_k": 6
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 8184.4,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 13281.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "2321f937-f13a-40b8-8fa3-fc9ed01db98f",
+    "timestamp": "2026-10-23T04:30:46.969829",
+    "intent": "escalation",
+    "primary_agent": "escalation",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": true,
+    "latency_ms": 1063.8,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "d4758023-214b-49d5-a6dc-9f04e553ff9f",
+    "timestamp": "2026-10-23T04:31:02.700577",
+    "intent": "escalation",
+    "primary_agent": "escalation",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": true,
+    "latency_ms": 1171.3,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "88d4dcc4-4d24-45c7-b4f5-d7280ec0c0af",
+    "timestamp": "2026-10-23T04:31:08.450392",
+    "intent": "other",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 2511.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "7888d96f-f908-4924-b771-d596da669fe5",
+    "timestamp": "2026-10-23T04:31:14.506983",
+    "intent": "other",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 2346.2,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "0fedc471-62e5-4675-95b7-39f5ccf47c3a",
+    "timestamp": "2026-10-23T04:31:23.048719",
+    "intent": "other",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 4127.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "9b25505a-183f-496e-9c7e-c82d7713b253",
+    "timestamp": "2026-10-23T04:31:27.315669",
+    "intent": "greeting",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 2425.5,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "f3e8876b-9e09-4a43-a341-20f1e581321d",
+    "timestamp": "2026-10-23T04:31:45.438789",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_mv0uvmsXySq9pyyVXcrk9540",
+        "input": {
+          "topic": "training",
+          "query": "杠铃基础动作 深蹲 卧推 硬拉 划船 推举 技术要点 共同原则",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3312.7,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_mj2RmbkGGndANAlG58aa0637",
+        "input": {
+          "topic": "training",
+          "query": "杠铃训练 动作选择 初学者 复合动作 负荷安排原则",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4137.0,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 16348.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "79d82b24-5647-4d23-a0b6-70914bcebab1",
+    "timestamp": "2026-10-23T04:32:03.900157",
+    "intent": "feedback",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 4069.4,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "ca05554f-c449-4112-bbe7-1d35f9068c3f",
+    "timestamp": "2026-10-23T04:32:33.931957",
+    "intent": "exercise_technique",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_ikCTrsNiqW6NAblYJ8xn7329",
+        "input": {
+          "topic": "training",
+          "query": "哑铃俯身划船 动作要点 常见错误",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3096.6,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_hXDNLcGmDuV1bLxfoD154760",
+        "input": {
+          "topic": "training",
+          "query": "俯身划船 躯干稳定 脊柱中立 背部肌群",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 10606.1,
+        "cached": false,
+        "reranked": true,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 22040.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "50483bc8-0597-45a1-81b8-b219159ae15f",
+    "timestamp": "2026-10-23T04:32:43.910238",
+    "intent": "other",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 3801.0,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "78bf7904-2e17-45dd-bf16-4164d239ecc5",
+    "timestamp": "2026-10-23T04:32:49.525190",
+    "intent": "other",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 3667.9,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "8c866d59-9d5f-468e-bc35-50e7c7311242",
+    "timestamp": "2026-10-23T04:32:59.070708",
+    "intent": "feedback",
+    "primary_agent": "general",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 3550.9,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "93daacf8-3a87-477d-abfd-ec81c10df547",
+    "timestamp": "2026-10-23T04:33:05.437252",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [],
+    "tools_used": [],
+    "tool_calls": [],
+    "escalated": false,
+    "latency_ms": 3812.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "1638dc4e-14c4-4a13-abda-4bf60c4352cd",
+    "timestamp": "2026-10-23T04:33:22.995462",
+    "intent": "supplement",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base",
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_S2GKELmgVfvHn6Nz8Ft38911",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白质 蛋白补充剂 乳清蛋白 关系 食物优先",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3779.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_4wMIqS7vEX138JXT3Grx3599",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白质补充剂 力量训练 作用 证据 适用条件",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4053.4,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 14045.0,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "a8e425ad-1058-441f-9397-a8f4aa175016",
+    "timestamp": "2026-10-23T04:33:49.601467",
+    "intent": "training",
+    "primary_agent": "training",
+    "supporting_agents": [
+      "nutrition"
+    ],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_nxD3Tfit6tlvV94jUzmY5543",
+        "input": {
+          "topic": "training",
+          "query": "有氧训练与力量训练的区别 适应机制 强度 次数 休息",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4069.4,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "training",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_01_SBpz4VUyeNAK3XbUlog30350",
+        "input": {
+          "topic": "training",
+          "query": "有氧训练 定义 强度 心率 持续时间 力量训练 定义 负荷 组数 次数",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 3096.1,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      },
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_0t2jQNEQo4PXmjm0hvoy7558",
+        "input": {
+          "topic": "nutrition",
+          "query": "蛋白质与蛋白补充剂的关系 食物来源 蛋白质补充剂 作用 适用人群 限制",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4336.4,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 23270.7,
+    "status": "success",
+    "retryable": false
+  },
+  {
+    "request_id": "f22cd3e8-2961-4a9f-9a16-1b61e23fb509",
+    "timestamp": "2026-10-23T04:34:04.796278",
+    "intent": "nutrition",
+    "primary_agent": "nutrition",
+    "supporting_agents": [],
+    "tools_used": [
+      "search_knowledge_base"
+    ],
+    "tool_calls": [
+      {
+        "agent_type": "nutrition",
+        "tool_name": "search_knowledge_base",
+        "tool_use_id": "call_00_6yrIjIMQPxrZ4o9mXLGd1346",
+        "input": {
+          "topic": "nutrition",
+          "query": "训练前后饮食 营养 碳水化合物 蛋白质 补水 时机",
+          "top_k": 8
+        },
+        "success": true,
+        "result_success": true,
+        "latency_ms": 4014.5,
+        "cached": false,
+        "reranked": false,
+        "error": "",
+        "source": "local",
+        "mcp_server": null,
+        "mcp_tool": null,
+        "retry_safe": true
+      }
+    ],
+    "escalated": false,
+    "latency_ms": 10619.7,
+    "status": "success",
+    "retryable": false
+  }
+]

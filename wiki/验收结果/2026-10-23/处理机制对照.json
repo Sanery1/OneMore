@@ -1,0 +1,66 @@
+{
+  "baseline_image": "echomind-echomind:before-fitqna-20261023-104345",
+  "comparison": "均使用Python3.12函数AST哈希，忽略行号和格式",
+  "functions": {
+    "core/intent_recognizer.py:IntentRecognizer._vote": {
+      "before": "64b28805ac314485e57e7d245b28d2c0e1b19c2bfcf9a0a2d7d950ba0a9024f5",
+      "after": "64b28805ac314485e57e7d245b28d2c0e1b19c2bfcf9a0a2d7d950ba0a9024f5",
+      "unchanged": true
+    },
+    "core/intent_recognizer.py:IntentRecognizer._pattern_recognize": {
+      "before": "189767e9d8e66199c8a911bffc7dc58734211590372aa30733406cc0ae185002",
+      "after": "189767e9d8e66199c8a911bffc7dc58734211590372aa30733406cc0ae185002",
+      "unchanged": true
+    },
+    "core/intent_recognizer.py:IntentRecognizer._urgency": {
+      "before": "e4d2cd8a3ef55b1564e587099bd28c4aae7d94f9e6a13b4083b03c7fc4e2bb3b",
+      "after": "e4d2cd8a3ef55b1564e587099bd28c4aae7d94f9e6a13b4083b03c7fc4e2bb3b",
+      "unchanged": true
+    },
+    "agents/agent_orchestrator.py:BaseAgent._call_llm": {
+      "before": "ff2efa92a8f6781384d8edfa1802aff87f077502728da86b1b79c969ce51f256",
+      "after": "ff2efa92a8f6781384d8edfa1802aff87f077502728da86b1b79c969ce51f256",
+      "unchanged": true
+    },
+    "agents/agent_orchestrator.py:AgentOrchestrator._route_decision": {
+      "before": "62ffaee7e5b740af7250b9b6480e5c44d74921f5801e557936cba59b728f3a98",
+      "after": "62ffaee7e5b740af7250b9b6480e5c44d74921f5801e557936cba59b728f3a98",
+      "unchanged": true
+    },
+    "agents/agent_orchestrator.py:AgentOrchestrator._execute": {
+      "before": "768416b53682b430edb7a37c66ab58ef7a7371ebaff4df30909c0c13c27e56f1",
+      "after": "768416b53682b430edb7a37c66ab58ef7a7371ebaff4df30909c0c13c27e56f1",
+      "unchanged": true
+    },
+    "agents/agent_orchestrator.py:AgentOrchestrator.run_parallel": {
+      "before": "90e2af91309f57601056b5a5bb4cf3730420225010a7279aa6abbfe6c3871aa9",
+      "after": "90e2af91309f57601056b5a5bb4cf3730420225010a7279aa6abbfe6c3871aa9",
+      "unchanged": true
+    },
+    "core/conversation_state.py:.merge_state": {
+      "before": "d73665d9ce91a72b717b3b58237837d4b8a12b1d8b8d3d1e9da96f7bba84d4c2",
+      "after": "d73665d9ce91a72b717b3b58237837d4b8a12b1d8b8d3d1e9da96f7bba84d4c2",
+      "unchanged": true
+    },
+    "tooling/tool_manager.py:MCPToolManager.search_with_rewrite": {
+      "before": "a32dea1db1654050d27b79239dc8dac99110be7091a99d346d73920887556cee",
+      "after": "a32dea1db1654050d27b79239dc8dac99110be7091a99d346d73920887556cee",
+      "unchanged": true
+    },
+    "tooling/tool_manager.py:MCPToolManager._rerank_with_status": {
+      "before": "4d9cadfd51e398bec624f1cd67e22062d54bf2942ebbf01918112e438199b370",
+      "after": "4d9cadfd51e398bec624f1cd67e22062d54bf2942ebbf01918112e438199b370",
+      "unchanged": true
+    },
+    "evaluation/evaluator.py:EndToEndEvaluator._evaluate_dialog_case": {
+      "before": "f44577e5a23f4aa5644ad1a50d47480531214984a783ccfdb4765284aa5fdfec",
+      "after": "f44577e5a23f4aa5644ad1a50d47480531214984a783ccfdb4765284aa5fdfec",
+      "unchanged": true
+    },
+    "evaluation/evaluator.py:EndToEndEvaluator._suite_id": {
+      "before": "53fd08966089bf81eb9e2d2917f8f42ff358ece2181999427feaacc8a7bece9e",
+      "after": "53fd08966089bf81eb9e2d2917f8f42ff358ece2181999427feaacc8a7bece9e",
+      "unchanged": true
+    }
+  }
+}

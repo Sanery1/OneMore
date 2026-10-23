@@ -315,11 +315,13 @@ class MCPToolManager:
         多角度子查询并行检索后合并，显著提升召回率。
 
         示例：
-          原始: "退款流程"
-          改写: ["如何申请退款", "退款需要多少天", "退款政策是什么"]
+          原始: "肌力训练概念"
+          改写: ["什么是肌力训练", "肌力训练有哪些形式", "有氧与肌力的区别"]
         """
         prompt = f"""将以下用户查询改写为 {n} 个不同角度的搜索子查询，用于检索知识库。
-要求：每个子查询角度不同，覆盖原始问题的不同方面。
+要求：围绕原问题实际要解释的知识，使用精简的定义、同义名称或常见描述检索；保留人物、否定、适用范围和主题。
+涉及有明确英文名称的训练、营养或补剂术语时，至少一个子查询使用其准确的标准英文名称，可与中文并列；不确定时保留原称呼，不编造翻译。
+不同角度不能偏离原问题；仅问概念时不扩展成病因诊断、危险因素、康复管理、个人计划或剂量请求。
 原始查询: "{query}"
 返回 JSON 数组，例如: ["子查询1", "子查询2", "子查询3"]"""
         prompt = self._clean_text(prompt)
@@ -343,6 +345,7 @@ class MCPToolManager:
         query: str,
         top_k: int = 5,
         context: Optional[Dict[str, Any]] = None,
+        topic: Optional[str] = None,
     ) -> ToolResult:
         """
         完整的检索优化链路：查询改写 → 并行召回 → 去重 → 重排 → Top-K
@@ -353,6 +356,8 @@ class MCPToolManager:
             return ToolResult(False, [], tool_name, error="top_k 必须是 1–20 的整数")
         if not isinstance(query, str) or not query.strip() or len(query) > 2000:
             return ToolResult(False, [], tool_name, error="query 必须是 1–2000 字符的非空文本")
+        if topic is not None and (not isinstance(topic, str) or topic not in {"general", "training", "nutrition"}):
+            return ToolResult(False, [], tool_name, error="topic 必须是 general、training 或 nutrition")
         # 1. 查询改写：生成多角度子查询
         sub_queries = await self.rewrite_query(query, n=3)
         logger.info(f"查询改写: {query!r} → {sub_queries}")
@@ -360,7 +365,8 @@ class MCPToolManager:
         # 2. 并行召回：所有子查询同时检索
         recall_k = max(top_k, 5)
         tasks = [
-            self.call(tool_name, {"query": q, "top_k": recall_k}, context, use_cache=True)
+            self.call(tool_name, {"query": q, "top_k": recall_k,
+                                 **({"topic": topic} if topic is not None else {})}, context, use_cache=True)
             for q in sub_queries
         ]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -378,7 +384,12 @@ class MCPToolManager:
                         merged.append(item)
 
         if not merged:
-            return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：" + "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error)))
+            errors = "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error))
+            if errors:
+                return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：" + errors)
+            if any(isinstance(r, ToolResult) and r.success and isinstance(r.data, list) for r in results):
+                return ToolResult(success=False, data=[], tool_name=tool_name, error="检索未找到相关资料")
+            return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：")
 
         # 4. 重排：用 LLM 对合并结果按相关性打分，取 Top-K
         data, reranked = await self._rerank_with_status(query, merged, top_k)

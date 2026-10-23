@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import threading
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import chromadb
@@ -33,7 +34,8 @@ class KnowledgeBase:
     不需要额外调用 Anthropic Embeddings API。
     """
 
-    COLLECTION_NAME = "knowledge_base"
+    COLLECTION_NAME = "fitness_knowledge_v1"
+    TOPICS = {"general", "training", "nutrition"}
 
     def __init__(
         self,
@@ -67,7 +69,7 @@ class KnowledgeBase:
         # Docker 已预下载模型，本地运行首次使用可能触发下载。
         self._collection = self._client.get_or_create_collection(
             name=self.COLLECTION_NAME,
-            metadata={"description": "EchoMind RAG 知识库"},
+            metadata={"description": "FitQNA 健身知识库"},
         )
 
         # 如果知识库为空，导入默认文档
@@ -98,11 +100,14 @@ class KnowledgeBase:
             identity = json.dumps(["explicit", explicit_id] if explicit_id else ["title", title], ensure_ascii=True)
             if not isinstance(identity, str):
                 raise ValueError("document_id 必须是字符串")
-            prepared[identity] = (title, content, bool(doc.get("document_id")))
+            topic = doc.get("topic")
+            if topic is not None and (not isinstance(topic, str) or topic not in self.TOPICS):
+                raise ValueError("topic 必须是 general、training 或 nutrition")
+            prepared[identity] = (title, content, bool(doc.get("document_id")), topic)
 
         count = 0
         with self._write_lock:
-            for identity, (title, content, explicit) in prepared.items():
+            for identity, (title, content, explicit, topic) in prepared.items():
                 document_id = hashlib.sha256(identity.encode()).hexdigest()
                 chunks = self._chunk_text(content, chunk_size=500)
                 version = hashlib.sha256(content.encode()).hexdigest()
@@ -124,7 +129,8 @@ class KnowledgeBase:
                                    if not (meta or {}).get("document_id"))
                 self._collection.upsert(ids=ids, documents=chunks, metadatas=[
                     {"title": title, "document_id": document_id, "version": version,
-                     "chunk_index": i, "total_chunks": len(chunks)} for i in range(len(chunks))
+                     "chunk_index": i, "total_chunks": len(chunks),
+                     **({"topic": topic} if topic is not None else {})} for i in range(len(chunks))
                 ])
                 stale = old_ids - set(ids)
                 if stale:
@@ -137,7 +143,7 @@ class KnowledgeBase:
         """异步导入文档；ChromaDB 客户端为同步实现，因此放入线程池执行。"""
         return await asyncio.to_thread(self.add_documents, documents)
 
-    def search(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    def search(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         语义检索：根据 query 返回最相关的文档片段。
 
@@ -145,12 +151,15 @@ class KnowledgeBase:
         """
         if type(top_k) is not int or not 1 <= top_k <= 20:
             raise ValueError("top_k 必须是 1–20 的整数")
+        if topic is not None and (not isinstance(topic, str) or topic not in self.TOPICS):
+            raise ValueError("topic 必须是 general、training 或 nutrition")
         count = self._collection.count()
         if not count:
             return []
         results = self._collection.query(
             query_texts=[query],
             n_results=min(top_k, count),
+            **({"where": {"topic": topic}} if topic is not None else {}),
         )
 
         items = []
@@ -167,13 +176,14 @@ class KnowledgeBase:
                     "chunk":    meta.get("chunk_index", 0),
                     "document_id": meta.get("document_id", ""),
                     "version": meta.get("version", ""),
+                    **({"topic": meta["topic"]} if "topic" in meta else {}),
                 })
 
         return items
 
-    async def search_async(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    async def search_async(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
         """异步检索；ChromaDB 客户端为同步实现，因此放入线程池执行。"""
-        return await asyncio.to_thread(self.search, query, top_k)
+        return await asyncio.to_thread(self.search, query, top_k, **({"topic": topic} if topic is not None else {}))
 
     @property
     def doc_count(self) -> int:
@@ -197,7 +207,7 @@ class KnowledgeBase:
         """
         query = params.get("query", "")
         top_k = params.get("top_k", 5)
-        return await self.search_async(query, top_k=top_k)
+        return await self.search_async(query, top_k=top_k, **({"topic": params["topic"]} if "topic" in params else {}))
 
     # ── 内部方法 ──────────────────────────────────────────────────────────────
 
@@ -229,77 +239,8 @@ class KnowledgeBase:
         return chunks
 
     def _load_default_docs(self) -> None:
-        """导入默认知识库文档（客服场景常见问题）。"""
-        default_docs = [
-            {
-                "title": "退款政策",
-                "content": (
-                    "退款政策说明。"
-                    "用户在购买后 7 天内可以申请无理由退款。"
-                    "退款申请提交后，系统会在 1-3 个工作日内审核。"
-                    "审核通过后，款项将在 5-7 个工作日内退回原支付账户。"
-                    "如果商品已发货，需要先完成退货流程才能退款。"
-                    "退货运费由用户承担，除非是商品质量问题。"
-                    "超过 7 天但未超过 30 天的订单，需要提供商品质量问题的证据才能退款。"
-                ),
-            },
-            {
-                "title": "订单查询",
-                "content": (
-                    "订单查询指南。"
-                    "用户可以通过订单号查询订单状态。"
-                    "订单状态包括：待支付、已支付、已发货、运输中、已签收、已完成。"
-                    "如果订单显示已发货但超过 7 天未收到，可以联系客服申请查件。"
-                    "物流信息通常在发货后 24 小时内更新。"
-                    "如果订单显示异常，请提供订单号联系客服处理。"
-                ),
-            },
-            {
-                "title": "账户安全",
-                "content": (
-                    "账户安全说明。"
-                    "建议用户定期修改密码，密码长度至少 8 位，包含字母和数字。"
-                    "如果忘记密码，可以通过绑定的手机号或邮箱重置。"
-                    "发现账户异常登录时，系统会自动锁定账户并发送通知。"
-                    "用户可以在安全设置中开启两步验证，提高账户安全性。"
-                    "不要将密码分享给他人，客服人员不会索要用户密码。"
-                ),
-            },
-            {
-                "title": "技术故障排查",
-                "content": (
-                    "常见技术问题排查。"
-                    "应用崩溃：请尝试清除缓存后重启应用，如果问题持续请更新到最新版本。"
-                    "登录失败 401 错误：表示认证失败，请检查用户名密码是否正确，或尝试重置密码。"
-                    "页面加载慢：检查网络连接，尝试切换 WiFi 或移动数据。"
-                    "支付失败：确认银行卡余额充足，检查是否开启了网上支付功能。"
-                    "500 服务器错误：这是服务端问题，请稍后重试，如果持续出现请联系技术支持。"
-                ),
-            },
-            {
-                "title": "会员与积分",
-                "content": (
-                    "会员积分规则。"
-                    "每消费 1 元累积 1 积分。"
-                    "积分可以在下次购物时抵扣，100 积分 = 1 元。"
-                    "会员等级分为：普通会员、银卡会员（累计消费 1000 元）、金卡会员（累计消费 5000 元）。"
-                    "银卡会员享受 95 折优惠，金卡会员享受 9 折优惠。"
-                    "积分有效期为 1 年，过期自动清零。"
-                    "生日当月消费可获得双倍积分。"
-                ),
-            },
-            {
-                "title": "配送说明",
-                "content": (
-                    "配送服务说明。"
-                    "标准配送：3-5 个工作日送达，免运费（订单满 99 元）。"
-                    "加急配送：1-2 个工作日送达，运费 15 元。"
-                    "同城配送：当日达或次日达，运费 10 元。"
-                    "偏远地区可能需要额外 2-3 天。"
-                    "配送时间为每天 9:00-18:00，节假日可能延迟。"
-                    "如果需要修改收货地址，请在发货前联系客服。"
-                ),
-            },
-        ]
-        self.add_documents(default_docs)
-        logger.info(f"已导入默认知识库: {len(default_docs)} 篇文档")
+        """沿用开发环境空库种子开关；生产环境不自动导入。"""
+        path = Path(__file__).resolve().parents[1] / "knowledge" / "fitness_knowledge.json"
+        documents = json.loads(path.read_text(encoding="utf-8"))["documents"]
+        self.add_documents(documents)
+        logger.info("已导入健身知识示例: %s 篇文档", len(documents))

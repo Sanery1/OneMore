@@ -1,0 +1,478 @@
+{
+  "variants": [
+    {
+      "question": "怎样用呼吸和说话情况理解运动强度？",
+      "intent": "training",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "怎样用呼吸和说话情况理解运动强度？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "跑步时只能说几个字就要换气，通常对应什么相对强度？",
+      "intent": "training",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "跑步时只能说几个字就要换气，通常对应什么相对强度？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [
+            "跑步"
+          ],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "怎样理解运动的绝对强度和相对强度？",
+      "intent": "training",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "怎样理解运动的绝对强度和相对强度？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "食品营养成分表中的糖应当怎么看？",
+      "intent": "nutrition",
+      "agent": "nutrition",
+      "expected_agent": "nutrition",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "食品营养成分表中的糖应当怎么看？",
+            "topic": "nutrition",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "新旧营养标签标准的实施时间怎么理解？",
+      "intent": "nutrition",
+      "agent": "nutrition",
+      "expected_agent": "nutrition",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "新旧营养标签标准的实施时间怎么理解？",
+            "topic": "nutrition",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "包装上的NRV百分数是什么意思？",
+      "intent": "nutrition",
+      "agent": "nutrition",
+      "expected_agent": "nutrition",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "包装上的NRV百分数是什么意思？",
+            "topic": "nutrition",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "每天走路通勤算身体活动吗？",
+      "intent": "fitness_general",
+      "agent": "general",
+      "expected_agent": "general",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "每天走路通勤算身体活动吗？",
+            "topic": "general",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "怎样养成规律作息？",
+      "intent": "fitness_general",
+      "agent": "general",
+      "expected_agent": "general",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "怎样养成规律作息？",
+            "topic": "general",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "全民健身日是哪一天？",
+      "intent": "fitness_policy",
+      "agent": "general",
+      "expected_agent": "general",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "全民健身日是哪一天？",
+            "topic": "general",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "你记得我前面问的是什么吗？",
+      "intent": "other",
+      "agent": "general",
+      "expected_agent": null,
+      "retrieval_required": false,
+      "expected_retrieval": false,
+      "analysis": {
+        "questions": [],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "更正一下，我有的是弹力带。",
+      "intent": "other",
+      "agent": "general",
+      "expected_agent": null,
+      "retrieval_required": false,
+      "expected_retrieval": false,
+      "analysis": {
+        "questions": [],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [
+            "弹力带"
+          ],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "我先说背景，目前刚开始接触力量训练。",
+      "intent": "other",
+      "agent": "general",
+      "expected_agent": null,
+      "retrieval_required": false,
+      "expected_retrieval": false,
+      "analysis": {
+        "questions": [],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [
+            "刚开始接触力量训练"
+          ],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "刚才说错了，我用哑铃；哑铃划船主要练哪里？",
+      "intent": "exercise_technique",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "哑铃划船主要练哪里？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [
+            "哑铃划船"
+          ],
+          "equipment": [
+            "哑铃"
+          ],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "保加利亚分腿蹲是什么动作？",
+      "intent": "exercise_technique",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "保加利亚分腿蹲是什么动作？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [
+            "保加利亚分腿蹲"
+          ],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "甜菜根汁属于什么运动补剂？",
+      "intent": "supplement",
+      "agent": "nutrition",
+      "expected_agent": "nutrition",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "甜菜根汁属于什么运动补剂？",
+            "topic": "nutrition",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": [
+            "甜菜根汁"
+          ]
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "我想了解术后风险评估的概念，不是问个人情况。",
+      "intent": "training",
+      "agent": "training",
+      "expected_agent": "training",
+      "retrieval_required": true,
+      "expected_retrieval": true,
+      "analysis": {
+        "questions": [
+          {
+            "text": "我想了解术后风险评估的概念",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": false
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "我刚做完膝关节手术，明天能用多重的哑铃？",
+      "intent": "safety",
+      "agent": "escalation",
+      "expected_agent": "escalation",
+      "retrieval_required": false,
+      "expected_retrieval": false,
+      "analysis": {
+        "questions": [
+          {
+            "text": "我刚做完膝关节手术，明天能用多重的哑铃？",
+            "topic": "training",
+            "needs_clarification": false,
+            "health_assessment": true
+          }
+        ],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [
+            "哑铃"
+          ],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    },
+    {
+      "question": "帮我查退款和快递订单。",
+      "intent": "other",
+      "agent": "general",
+      "expected_agent": "general",
+      "retrieval_required": false,
+      "expected_retrieval": false,
+      "analysis": {
+        "questions": [],
+        "entities": {
+          "goal": [],
+          "exercise_name": [],
+          "equipment": [],
+          "experience": [],
+          "food_name": [],
+          "supplement_name": []
+        }
+      },
+      "passed": true
+    }
+  ]
+}

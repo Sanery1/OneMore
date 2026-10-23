@@ -142,7 +142,7 @@ def test_partial_report_excludes_failed_scores_and_preserves_baseline(tmp_path):
         ev._baseline = None
         ev._baseline_path = tmp_path / 'baseline.json'
         ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=SimpleNamespace(
-            response='回答', agent_type=SimpleNamespace(value='technical'), intent=None)))
+            response='回答', agent_type=SimpleNamespace(value='training'), intent=None)))
         ev._judge, _ = judge_for(response(json.dumps(VALID)))
         complete = await ev.run(dialog_cases=[{'question':'问题'}])
         assert complete.status == 'complete'
@@ -223,7 +223,7 @@ def test_regression_only_compares_matching_suite_and_scoring_config(tmp_path):
         ev._history, ev._baseline = [], None
         ev._baseline_path = tmp_path / 'baseline.json'
         ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=SimpleNamespace(
-            response='回答', agent_type=SimpleNamespace(value='technical'), intent=None)))
+            response='回答', agent_type=SimpleNamespace(value='training'), intent=None)))
         good = dict.fromkeys(VALID, 0.9)
         low = dict.fromkeys(VALID, 0.7)
         ev._judge, _ = judge_for(response(json.dumps(good)))

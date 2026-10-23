@@ -111,7 +111,7 @@ def test_intent_response_exposes_embedding_source(monkeypatch):
     async def run():
         monkeypatch.delenv('SILICONFLOW_API_KEY',raising=False)
         rec=IntentRecognizer('test')
-        rec._llm_recognize=AsyncMock(return_value={'intent':IntentCategory.REFUND,'confidence':.95})
+        rec._llm_recognize=AsyncMock(return_value={'intent':IntentCategory.NUTRITION,'confidence':.95})
         result=await rec.recognize('我要退款')
         assert result.embedding_source=='local-ngram'
         assert rec._cache_key('a'*200+'b') != rec._cache_key('a'*200+'c')

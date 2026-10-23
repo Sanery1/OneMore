@@ -1,10 +1,14 @@
-# EchoMind
+# FitQNA
 
-EchoMind 是面向客服场景的多 Agent 应用，提供通用咨询、技术支持、账单处理和升级转人工等处理路径。它把意图识别、Agent 路由、知识库检索、外部工具、会话记忆和评测串在同一条对话链路中，适合学习 Agent 工程、验证业务流程和扩展自己的客服场景。
+FitQNA 是健身知识问答应用，由通用问答、训练指导、运动营养三个 Agent 按主题直接答疑，保留原升级交接入口。系统复用原意图识别、路由、工具循环、RAG、记忆、监控与评测，不提供完整个人训练计划、个人摄入估算或伤病诊断。
+
+产品名称已统一为 FitQNA。为兼容现有配置与数据，实际目录、`ECHOMIND_*` 环境变量、Docker 服务/卷、浏览器存储键和 MCP 资源 URI 保留原技术标识；下文命令继续使用这些实际名称。
 
 本仓库是 **Python 后端**，使用 FastAPI 提供 HTTP API，并提供标准 MCP 服务端。配套 Web 前端和 Java 后端位于独立项目中；只运行本仓库即可通过 Swagger 或 HTTP 客户端使用 Python 服务。
 
-当前账单工具提供核验字段检查和金额差值计算，人工升级提供交接摘要。实际订单查询、退款执行和工单创建，需要接入对应业务系统。
+个人术后、严重伤情的具体评估请求，以及已约定的 P01/P02、主动人工请求，生成核验原因和摘要。目前未接入真实人工队列，不表示真人已接手。普通伤病科普、健身政策与范围外请求不会仅凭关键词升级。
+
+本轮覆盖 Python 后端和前端健身入口，Java 暂未改造。完整范围、验证记录和待联调项见 [本地改造记录](D:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/wiki/健身改造实施记录.md)。
 
 ## 目录
 
@@ -28,8 +32,8 @@ EchoMind 是面向客服场景的多 Agent 应用，提供通用咨询、技术�
 | 能力 | 当前实现 |
 |---|---|
 | 三路意图识别 | LLM、向量相似度、Pattern 规则共同识别意图，输出领域、实体、紧急度和来源分数。 |
-| 主辅 Agent 路由 | 在 General、Technical、Billing、Escalation 之间选择处理路径；需要协作时并行执行主辅 Agent，再合成回复。 |
-| RAG 工具调用 | Agent 根据问题决定是否调用共享知识库工具，工具层完成检索、可选查询改写与重排。 |
+| 主辅 Agent 路由 | 在 General、Training、Nutrition、Escalation 之间选择处理路径；需要协作时并行执行主辅 Agent，再合成回复。 |
+| RAG 工具调用 | 知识问题先在原工具循环内实际检索本主题；问候、必要澄清和升级提示除外，工具层保留查询改写与重排。 |
 | 分层记忆 | Redis 保存近期消息和摘要；ChromaDB 保存情景记忆及用户画像，为后续对话补充上下文。 |
 | 标准 MCP | 通过官方 Python SDK 接入外部 MCP 服务，也将本地知识库暴露给其他 MCP 客户端。 |
 | 动态 Skills | 从 Markdown 文件加载业务规范，根据 Agent 和关键词匹配后注入提示词，支持运行时重载。 |
@@ -70,7 +74,7 @@ Redis 事务写入用户消息、助手回复和响应回执
              `----------------------------> 后台记忆维护、画像更新
 ```
 
-**意图识别负责路由和提供上下文，RAG 由 Agent 通过工具自主调用。** 细粒度技术意图共享知识库，无需按每个意图维护一套文档。
+**意图识别负责路由和提供上下文，RAG 由 Agent 通过工具自主调用。** 健身资料存于同一 `fitness_knowledge_v1` 集合，按 general、training、nutrition 单值主题过滤；专业故障由通用角色沿原主题有限代答。原 knowledge_base 集合保留。
 
 意图融合默认权重为 LLM 0.7、Embedding 0.2、Pattern 0.1。正常投票先累计同领域的粗、细意图分数，再选择领域内的意图；Pattern 细化要求领域一致。默认低置信度阈值为 0.5，另有识别失败和细化分支。权重与阈值定义在 [意图识别器](core/intent_recognizer.py)，不是 `.env` 配置项；应根据业务标注集验证后调整，不能将融合分数直接视为准确率。
 
@@ -127,7 +131,7 @@ docker compose ps
 docker compose logs -f echomind
 ```
 
-根目录 Compose 启动 EchoMind API、Redis、ChromaDB、Prometheus 和 Nginx。**它不包含 Web 前端页面**，Nginx 在这里代理后端接口。
+根目录 Compose 启动 FitQNA API、Redis、ChromaDB、Prometheus 和 Nginx。**它不包含 Web 前端页面**，Nginx 在这里代理后端接口。
 
 | 入口 | 地址 | 用途 |
 |---|---|---|
@@ -172,7 +176,7 @@ docker compose --env-file ../EchoMind/.env up -d --build
 
 ## 配置说明
 
-所有后端凭据放在 **EchoMind 根目录 `.env`** 或服务端环境变量中，不放入前端 `VITE_*` 变量。
+所有后端凭据放在 **FitQNA 根目录 `.env`** 或服务端环境变量中，不放入前端 `VITE_*` 变量。
 
 ### 常用配置
 
@@ -185,7 +189,7 @@ docker compose --env-file ../EchoMind/.env up -d --build
 | `REDIS_URL` | 应用连接地址；根目录 Compose 根据 `REDIS_PASSWORD` 覆盖为容器网络地址。 |
 | `CHROMA_HOST` / `CHROMA_PORT` | Docker 使用 `chromadb:8000`；宿主机开发使用 `localhost:8001`。 |
 | `CHROMA_PERSIST_DIRECTORY` | development 无法连接远端 ChromaDB 时的本地存储路径；容器内为 `/app/data/chroma`。production 连接失败时中止启动。 |
-| `ECHOMIND_SEED_DEMO_DOCS` | development 空库是否自动导入示例政策，默认 `true`；production 始终禁止自动导入。 |
+| `ECHOMIND_SEED_DEMO_DOCS` | development 空库是否自动导入已审定健身示例，默认 `true`；production 始终禁止自动导入。 |
 | `ECHOMIND_INTENT_TIMEOUT_S` / `ECHOMIND_LLM_TIMEOUT_S` / `ECHOMIND_COMPOSER_TIMEOUT_S` | 意图识别、Agent 每次模型请求和汇总模型请求的超时，默认 8 / 15 / 8 秒；均受聊天 50 秒总预算限制。 |
 | `LOG_LEVEL` | 日志级别，默认 `INFO`。 |
 | `INTENT_EMBEDDING_PROVIDER` | `auto`、`local` 或 `siliconflow`，默认 `auto`，见下一节。 |
@@ -249,11 +253,11 @@ SILICONFLOW_API_KEY=替换为你自己的硅基流动Key
 | `local` | 始终使用本地 n-gram。 |
 | `siliconflow` | 指定在线提供方；缺少 Key 或调用失败时仍会本地降级。 |
 
-地址固定为 `https://api.siliconflow.cn/v1/embeddings`，接口格式见[官方 Embedding 文档](https://api-docs.siliconflow.cn/docs/api/embeddings-post)。硅基流动 Key、聊天模型 Key、EchoMind API 访问 Token 是三种不同凭据，不能互换。
+地址固定为 `https://api.siliconflow.cn/v1/embeddings`，接口格式见[官方 Embedding 文档](https://api-docs.siliconflow.cn/docs/api/embeddings-post)。硅基流动 Key、聊天模型 Key、FitQNA API 访问 Token 是三种不同凭据，不能互换。
 
 ### 2. 重新创建容器
 
-在 EchoMind 根目录执行：
+在 FitQNA 根目录执行：
 
 ```bash
 docker compose up -d --force-recreate echomind
@@ -275,7 +279,7 @@ docker compose up -d --force-recreate echomind
 }
 ```
 
-`online_configured=true` 只表示已读取 Key。接着通过 `/chat` 发送一条新问题，例如“登录时提示 401，应该怎么处理？”，查看响应里的 `intent_embedding_source`：
+`online_configured=true` 只表示已读取 Key。接着通过 `/chat` 发送一条新问题，例如“有氧和肌力训练有什么区别？”，查看响应里的 `intent_embedding_source`：
 
 - `siliconflow/BAAI/bge-m3`：本次匹配实际使用了在线向量。
 - `local-ngram`：本次使用本地向量，可能是未配置、主动关闭或调用失败后降级。
@@ -288,7 +292,7 @@ docker compose up -d --force-recreate echomind
 
 ## 对话与知识库使用
 
-以下示例按本地未启用鉴权的服务编写。启用后，HTTP 请求还需添加 `Authorization: Bearer <EchoMind访问Token>`。
+以下示例按本地未启用鉴权的服务编写。启用后，HTTP 请求还需添加 `Authorization: Bearer <FitQNA访问Token>`。
 
 ### 发送消息
 
@@ -296,9 +300,9 @@ docker compose up -d --force-recreate echomind
 
 ```json
 {
-  "message": "登录时提示401错误，应该怎么处理？",
+  "message": "有氧和肌力训练有什么区别？",
   "user_id": "demo_user",
-  "client_request_id": "demo-login-001"
+  "client_request_id": "demo-fitness-001"
 }
 ```
 
@@ -323,7 +327,7 @@ docker compose up -d --force-recreate echomind
 
 失败回执不会写入正常对话历史。可安全重试的失败在复用原 ID 时重新执行；成功和部分成功的回执直接返回。可能修改数据的工具执行前会保存不可重放标记，超时或连接中断后需要先核验业务结果，避免重复操作。自定义副作用工具必须将 `AgentToolSpec.retry_safe` 设置为 `false`；外部 MCP 工具按配置和只读声明确定。
 
-订单号、金额和日期等字段按会话保存，并在下一轮交给工具使用；切换订单或业务领域时清除旧字段。字段来源可追踪，但这些字段不代表身份已核验或业务操作已获授权。
+会话继承明确表达的目标、动作、器械、经验、食物与补剂名称。纠正信息覆盖旧值，换人或新话题清除旧条件；相关训练背景可带入营养追问。字段来源可追踪，用户自述不作为诊断结论。
 
 ### 导入与检索知识库
 
@@ -333,14 +337,17 @@ docker compose up -d --force-recreate echomind
 {
   "documents": [
     {
-      "document_id": "demo-login-guide",
-      "title": "登录401排查",
-      "content": "演示文档：登录返回401时，先检查登录状态和令牌有效期；令牌过期后重新登录。不要在聊天中提交密码或完整令牌。"
+      "document_id": "demo-fitness-scope",
+      "title": "身体活动知识示例",
+      "topic": "general",
+      "content": "演示格式：正文应包含有限知识、适用范围与真实来源。正式资料请使用 knowledge/fitness_knowledge.json 中的已审定条目。"
     }
   ]
 }
 ```
 
+- 健身问答使用 `topic`：`general`、`training`、`nutrition`。未标主题文档保持兼容，但不会自动被任一健身角色检索；txt/md 上传不自动归类，应使用含 topic 的 JSON 或手动录入。
+- 正式种子文件为 `knowledge/fitness_knowledge.json`，27 条正文覆盖 16 个代表主题。仅沿用 development 空库种子条件；production 不自动导入。`/knowledge/add` 接受整个对象；文件上传只接受其 documents 数组。
 - 相同 `document_id` 表示更新同一文档；不传时按标题识别文档，同标题导入会覆盖。
 - 同名不同来源的文档应指定不同 `document_id`。同批次相同身份保留最后一个版本。
 - 文档会切片、向量化；更新会删除多余旧片段，并使相关检索缓存失效。接口返回的数量是**片段数**。
@@ -359,39 +366,9 @@ docker compose up -d --force-recreate echomind
 
 ### 默认外部服务
 
-[config/mcp_servers.json](config/mcp_servers.json) 配置了 Microsoft Learn 公开技术文档服务：
+`config/mcp_servers.json` 当前为 `{"servers": []}`，已移除不属于健身业务的 Microsoft Learn 默认连接。原 MCP 客户端、服务端、只读白名单与调试接口继续保留；本轮没有新增外部健身服务。
 
-```json
-{
-  "servers": [
-    {
-      "name": "mslearn",
-      "enabled": true,
-      "transport": "streamable_http",
-      "url": "https://learn.microsoft.com/api/mcp",
-      "allowed_tools": ["microsoft_docs_search", "microsoft_docs_fetch"],
-      "agents": ["general", "technical"],
-      "read_only": true,
-      "timeout_s": 25,
-      "cache_ttl": 300,
-      "max_result_chars": 12000
-    }
-  ]
-}
-```
-
-General、Technical Agent 可以按需查询该服务；Billing、Escalation 不获得这两个外部工具。服务说明见 [Microsoft Learn MCP](https://learn.microsoft.com/en-us/training/support/mcp)。
-
-查看 `GET /integrations/mcp` 确认连接状态，再用 `POST /integrations/mcp/call` 独立测试工具：
-
-```json
-{
-  "name": "mcp_mslearn_microsoft_docs_search",
-  "arguments": {"query": "Azure Python authentication troubleshooting"}
-}
-```
-
-此调试接口不经过 LLM。成功后可在聊天中提问，并用轨迹里的 `source=external_mcp`、`mcp_server`、`mcp_tool` 确认实际调用。
+配置后通过 `GET /integrations/mcp` 查看连接状态，通过 `POST /integrations/mcp/call` 调试已允许的工具；轨迹中的 `source=external_mcp`、`mcp_server`、`mcp_tool` 用于确认实际调用。
 
 ### 配置其他服务
 
@@ -403,7 +380,7 @@ General、Technical Agent 可以按需查询该服务；Billing、Escalation 不
 
 外部服务只收到调用参数，不自动收到聊天历史、画像或模型 Key。连接失败会标记断开并重试，本地工具仍可使用。返回内容超出上限会标记 `truncated=true`，预览不能当成完整原文。
 
-### 让其他 MCP 客户端访问 EchoMind
+### 让其他 MCP 客户端访问 FitQNA
 
 连接地址为 **`http://localhost:8000/mcp/`**，保留末尾斜杠。当前提供：
 
@@ -416,7 +393,7 @@ General、Technical Agent 可以按需查询该服务；Billing、Escalation 不
 
 ## Skills 业务规则
 
-内置通用客服、技术支持和账单处理三类规则，位于 `skills/<名称>/SKILL.md`。修改业务处理步骤、升级条件或回复约束时，可直接编辑对应文件。
+内置通用健身、训练指导和运动营养三类规则，位于 `skills/<名称>/SKILL.md`。修改业务处理步骤、升级条件或回复约束时，可直接编辑对应文件。
 
 ```bash
 # 重新加载规则
@@ -426,7 +403,7 @@ curl -X POST http://localhost:8000/skills/reload
 curl http://localhost:8000/skills
 ```
 
-规则通过 Agent 类型和关键词匹配后注入，受字符预算限制；把关键约束放在前面。文件格式与字段说明见 [Skills 使用说明](skills/README.md)。Skills 用于处理规范，业务事实和产品资料更适合放入知识库。
+规则通过 Agent 类型和关键词匹配后注入，受字符预算限制；把关键约束放在前面。文件格式与字段说明见 [Skills 使用说明](skills/README.md)。Skills 用于处理规范，带来源与适用范围的健身知识更适合放入知识库。
 
 <a id="evaluation"></a>
 
@@ -440,15 +417,16 @@ curl http://localhost:8000/skills
 {
   "intent_cases": [
     {
-      "message": "登录时提示401",
-      "expected_intent": "technical_login"
+      "message": "深蹲是什么动作",
+      "expected_intent": "exercise_technique"
     }
   ],
   "dialog_cases": [
     {
-      "question": "登录返回401该怎么处理？",
-      "reference_answer": "检查登录状态和令牌有效期，过期后重新登录，不收集密码或完整令牌。",
-      "evidence": "演示登录指南规定：先检查登录状态和令牌有效期。"
+      "question": "走路属于身体活动吗？",
+      "expected_agent": "general",
+      "reference_answer": "属于身体活动，比有计划的锻炼范围更广。",
+      "evidence": "WHO 身体活动定义包含日常行走。"
     }
   ]
 }
@@ -578,7 +556,7 @@ ECHOMIND_API_TOKENS='{"替换为至少24字符的随机用户Token":{"user_id":"
 用独立随机值替换示例中的 Token，可通过 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成。生产模式缺少或配置无效时启动失败。客户端发送：
 
 ```http
-Authorization: Bearer <EchoMind访问Token>
+Authorization: Bearer <FitQNA访问Token>
 ```
 
 - 普通用户可访问聊天、共享知识查询、Skills 列表和本地 MCP；聊天身份来自 Token 中的 `user_id`。
@@ -638,7 +616,7 @@ docker compose down
 | 评测只有任务 ID，没有分数 | 使用 `/eval/jobs/{job_id}` 轮询，在任务完成后读取 `result`。 |
 | 评测失败较多 | 查看 `judge_error_type`、`judge_stop_reason`、`judge_attempts`；区分鉴权、超时、截断、JSON 格式和评分字段错误。 |
 | 评测任务返回 404 / 提交返回 429 | 分别表示任务不存在或已过期、未完成队列已满；重启会清空任务状态，避免重复提交堆积。 |
-| API 返回 401 / 403 | 检查 EchoMind 访问 Token 和角色；管理员接口不能使用普通用户 Token。 |
+| API 返回 401 / 403 | 检查 FitQNA 访问 Token 和角色；管理员接口不能使用普通用户 Token。 |
 | 端口或容器名冲突 | 检查是否同时启动了根目录和前端目录两套 Compose，停止不使用的一套。 |
 
 <a id="documentation"></a>

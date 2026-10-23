@@ -47,7 +47,7 @@ class MCPServerConfig:
             raise ValueError("MCP 仅支持 streamable_http 或 stdio")
         if not self.allowed_tools or not all(isinstance(n, str) and n for n in self.allowed_tools):
             raise ValueError("必须显式配置 MCP allowed_tools 白名单")
-        if not self.agents or not set(self.agents) <= {"general", "technical", "billing", "escalation"}:
+        if not self.agents or not set(self.agents) <= {"general", "training", "nutrition", "escalation"}:
             raise ValueError("MCP agents 必须是有效 Agent 类型")
         if self.transport == "streamable_http":
             url = urlsplit(self.url)
@@ -175,7 +175,7 @@ class StandardMCPClient:
                             connection.refresh.set()
                     session = await stack.enter_async_context(ClientSession(read, write,
                         read_timeout_seconds=timedelta(seconds=config.timeout_s), message_handler=on_message,
-                        client_info=Implementation(name="EchoMind", version="2.0")))
+                        client_info=Implementation(name="FitQNA", version="2.0")))
                     initialized = await asyncio.wait_for(session.initialize(), config.timeout_s)
                     connection.refresh.clear()
                     catalog = await self._discover(session, config.timeout_s)

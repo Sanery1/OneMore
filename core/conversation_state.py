@@ -4,24 +4,31 @@ import re
 
 def merge_state(previous, entities, intent_group, message, request_id):
     previous = previous if isinstance(previous, dict) else {}
-    domain = {"billing": "commerce", "query": "commerce"}.get(intent_group, intent_group)
-    neutral = domain in {"greeting", "feedback", "other", "complaint", "request", "escalation"}
+    domain = "fitness" if intent_group in {"fitness_general", "training", "nutrition"} else intent_group
+    neutral = domain in {"greeting", "feedback", "other", "escalation"}
     old = previous.get("entities", {})
     sources = previous.get("sources", {})
     old = old if isinstance(old, dict) else {}
     sources = sources if isinstance(sources, dict) else {}
-    changed_order = bool(entities.get("order_id") and old.get("order_id") and entities["order_id"] != old["order_id"])
-    new_task = bool(re.search(r"(?:换个|新的|另一个)(?:问题|订单)|另一笔订单", message))
+    new_task = bool(re.search(r"(?:换个|新的|另一个)(?:问题|话题)|开始新话题", message))
     if neutral:
-        domain = ("commerce" if entities.get("order_id") else "general") if new_task else previous.get("domain", "commerce" if entities.get("order_id") else "general")
-    keep = not changed_order and not new_task and (neutral or domain == previous.get("domain"))
-    merged = {key: list(value) for key, value in old.items() if isinstance(value, list)} if keep else {}
-    origins = dict(sources) if keep else {}
+        domain = "general" if new_task else previous.get("domain", "general")
+    keep = not new_task and (neutral or domain == previous.get("domain"))
+    allowed = {"goal", "exercise_name", "equipment", "experience", "food_name", "supplement_name"}
+    merged = {key: list(value) for key, value in old.items() if key in allowed and isinstance(value, list)} if keep else {}
+    origins = {key: value for key, value in sources.items() if key in allowed} if keep else {}
     for key, value in entities.items():
+        if key not in allowed:
+            continue
         if value:
             merged[key] = list(value)
             origins[key] = request_id
         else:
             merged.setdefault(key, [])
+    for key, values in merged.items():
+        corrected = [v for v in values if not re.search(r"(?:不是|没有|没用|不用|不再)\s*" + re.escape(v), message)]
+        if corrected != values:
+            merged[key] = corrected
+            origins[key] = request_id
     return {"domain": domain,
             "entities": merged, "sources": origins}

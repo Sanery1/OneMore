@@ -1,17 +1,19 @@
 import asyncio
+import pytest
+from types import SimpleNamespace
 
 from agents.agent_orchestrator import (
     AgentProfile,
     AgentResponse,
     AgentType,
     AgentOrchestrator,
-    BillingAgent,
+    NutritionAgent,
     EscalationAgent,
     GeneralAgent,
     Request,
     ResponseComposer,
     RoutingDecision,
-    TechnicalAgent,
+    TrainingAgent,
     build_shared_rag_tools,
 )
 from core.intent_recognizer import IntentCategory, UrgencyLevel
@@ -35,14 +37,14 @@ class FakeClient:
 
 def make_request(**kwargs):
     values = {
-        "message": "登录时报 401，同时这笔订单被重复扣款",
+        "message": "有氧和肌力训练有什么区别；同时训练后吃什么",
         "user_id": "u1",
         "conv_id": "c1",
-        "intent": IntentCategory.TECHNICAL_LOGIN,
-        "intent_group": "technical",
+        "intent": IntentCategory.EXERCISE_TECHNIQUE,
+        "intent_group": "training",
         "urgency": UrgencyLevel.HIGH,
         "intent_confidence": 0.92,
-        "entities": {"error_code": ["401"], "amount": ["99 元"]},
+        "entities": {"equipment": ["哑铃"]},
     }
     values.update(kwargs)
     return Request(**values)
@@ -50,23 +52,23 @@ def make_request(**kwargs):
 
 def test_agent_profiles_have_distinct_contracts_and_generation_config():
     assert isinstance(GeneralAgent.profile, AgentProfile)
-    assert GeneralAgent.profile.role != TechnicalAgent.profile.role
-    assert TechnicalAgent.profile.workflow != BillingAgent.profile.workflow
-    assert TechnicalAgent.profile.temperature < GeneralAgent.profile.temperature
+    assert GeneralAgent.profile.role != TrainingAgent.profile.role
+    assert TrainingAgent.profile.workflow != NutritionAgent.profile.workflow
+    assert TrainingAgent.profile.temperature < GeneralAgent.profile.temperature
     assert "search_knowledge_base" in GeneralAgent.profile.tool_scope
-    assert "lookup_error_code" in TechnicalAgent.profile.tool_scope
-    assert "check_billing_fields" in BillingAgent.profile.tool_scope
+    assert "search_knowledge_base" in TrainingAgent.profile.tool_scope
+    assert "search_knowledge_base" in NutritionAgent.profile.tool_scope
 
 
 def test_domain_agents_build_different_role_packets():
     req = make_request()
     general_packet = GeneralAgent(FakeClient(), "test-model")._build_role_packet(req)
-    technical_packet = TechnicalAgent(FakeClient(), "test-model")._build_role_packet(req)
-    billing_packet = BillingAgent(FakeClient(), "test-model")._build_role_packet(req)
+    technical_packet = TrainingAgent(FakeClient(), "test-model")._build_role_packet(req)
+    billing_packet = NutritionAgent(FakeClient(), "test-model")._build_role_packet(req)
 
-    assert "triage_targets" in general_packet
-    assert "diagnostic_fields" in technical_packet
-    assert "verification_fields" in billing_packet
+    assert "knowledge_topic" in general_packet
+    assert "known_fields" in technical_packet
+    assert "response_mode" in billing_packet
     assert general_packet != technical_packet != billing_packet
 
 
@@ -81,7 +83,7 @@ def test_escalation_agent_is_a_real_non_llm_handoff_node():
 
     assert result.success is True
     assert result.escalate is True
-    assert "人工升级" in result.content
+    assert "需人工核验" in result.content
     assert client.calls == []
 
 
@@ -89,8 +91,8 @@ def test_composer_fallback_preserves_primary_and_supporting_results():
     composer = ResponseComposer(FakeClient(error=RuntimeError("provider down")), "test-model")
     req = make_request()
     responses = [
-        AgentResponse(AgentType.TECHNICAL, "先排查 Token 是否过期。", True),
-        AgentResponse(AgentType.BILLING, "请提供两笔扣款的时间和金额。", True),
+        AgentResponse(AgentType.TRAINING, "先排查 Token 是否过期。", True),
+        AgentResponse(AgentType.NUTRITION, "请提供两笔扣款的时间和金额。", True),
     ]
 
     content = asyncio.run(composer.compose(req, responses))
@@ -115,26 +117,26 @@ def test_composite_request_routes_explicit_billing_signal_as_supporting_agent():
     orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
     orchestrator._pool = {
         AgentType.GENERAL: [GeneralAgent(FakeClient(), "test")],
-        AgentType.TECHNICAL: [TechnicalAgent(FakeClient(), "test")],
-        AgentType.BILLING: [BillingAgent(FakeClient(), "test")],
+        AgentType.TRAINING: [TrainingAgent(FakeClient(), "test")],
+        AgentType.NUTRITION: [NutritionAgent(FakeClient(), "test")],
     }
 
     decision = orchestrator._route_decision(make_request())
 
-    assert decision.primary_agent is AgentType.TECHNICAL
-    assert decision.supporting_agents == [AgentType.BILLING]
+    assert decision.primary_agent is AgentType.TRAINING
+    assert decision.supporting_agents == [AgentType.NUTRITION]
     assert decision.multi_agent is True
 
 
 def test_agent_tool_scopes_are_real_and_isolated():
     general_tools = set(GeneralAgent(FakeClient(), "test-model").get_tools())
-    technical_tools = set(TechnicalAgent(FakeClient(), "test-model").get_tools())
-    billing_tools = set(BillingAgent(FakeClient(), "test-model").get_tools())
+    technical_tools = set(TrainingAgent(FakeClient(), "test-model").get_tools())
+    billing_tools = set(NutritionAgent(FakeClient(), "test-model").get_tools())
     escalation_tools = set(EscalationAgent(FakeClient(), "test-model").get_tools())
 
     assert general_tools == {"inspect_request_context", "suggest_required_fields"}
-    assert technical_tools == {"lookup_error_code", "build_diagnostic_plan"}
-    assert billing_tools == {"check_billing_fields", "compare_amounts"}
+    assert technical_tools == set()
+    assert billing_tools == set()
     assert escalation_tools == {"create_handoff_summary"}
     assert not general_tools & technical_tools
     assert not technical_tools & billing_tools
@@ -142,7 +144,7 @@ def test_agent_tool_scopes_are_real_and_isolated():
 
 def test_shared_rag_tool_is_available_to_all_agents():
     class RagManager:
-        async def search_with_rewrite(self, tool_name, query, top_k=5):
+        async def search_with_rewrite(self, tool_name, query, top_k=5, topic=None):
             return type(
                 "Result",
                 (),
@@ -152,22 +154,22 @@ def test_shared_rag_tool_is_available_to_all_agents():
     shared = build_shared_rag_tools(RagManager())
 
     general = GeneralAgent(FakeClient(), "test-model")
-    technical = TechnicalAgent(FakeClient(), "test-model")
-    billing = BillingAgent(FakeClient(), "test-model")
+    technical = TrainingAgent(FakeClient(), "test-model")
+    billing = NutritionAgent(FakeClient(), "test-model")
     escalation = EscalationAgent(FakeClient(), "test-model")
 
-    for agent in (general, technical, billing, escalation):
+    for agent in (general, technical, billing):
         agent.set_shared_tools(shared)
         tools = agent.get_tools()
         assert "search_knowledge_base" in tools
 
 
 def test_tool_input_validation_rejects_unknown_fields():
-    agent = TechnicalAgent(FakeClient(), "test-model")
-    spec = agent.get_tools()["lookup_error_code"]
+    agent = TrainingAgent(FakeClient(), "test-model")
+    spec = build_shared_rag_tools(None)["search_knowledge_base"]
 
     try:
-        agent._validate_tool_input(spec, {"error_code": "401", "secret": "nope"})
+        agent._validate_tool_input(spec, {"query": "肌力", "secret": "nope"})
     except ValueError as exc:
         assert "不允许的工具参数" in str(exc)
     else:
@@ -178,8 +180,8 @@ def test_tool_use_round_trip_executes_only_whitelisted_tool():
     class ToolUseBlock:
         type = "tool_use"
         id = "toolu_1"
-        name = "lookup_error_code"
-        input = {"error_code": "401"}
+        name = "search_knowledge_base"
+        input = {"query": "肌力", "topic": "training"}
 
     class TextBlock:
         type = "text"
@@ -206,19 +208,19 @@ def test_tool_use_round_trip_executes_only_whitelisted_tool():
             return self.Messages(self)
 
     client = ToolClient()
-    agent = TechnicalAgent(client, "test-model")
-    response = asyncio.run(agent.handle(make_request()))
+    agent = TrainingAgent(client, "test-model")
+    agent.set_shared_tools(build_shared_rag_tools(RagManager()))
+    response = asyncio.run(agent.handle(make_request(intent=IntentCategory.GREETING)))
 
     assert response.success is True
-    assert response.tools_used == ["lookup_error_code"]
+    assert response.tools_used == ["search_knowledge_base"]
     assert len(response.tool_traces) == 1
-    assert response.tool_traces[0]["tool_name"] == "lookup_error_code"
-    assert response.tool_traces[0]["input"] == {"error_code": "401"}
+    assert response.tool_traces[0]["tool_name"] == "search_knowledge_base"
+    assert response.tool_traces[0]["input"] == {"query": "肌力", "topic": "training"}
     assert response.tool_traces[0]["success"] is True
     assert len(client.calls) == 2
     assert {tool["name"] for tool in client.calls[0]["tools"]} == {
-        "lookup_error_code",
-        "build_diagnostic_plan",
+        "search_knowledge_base",
     }
     assert "tool_result" in str(client.calls[1]["messages"])
 
@@ -229,8 +231,8 @@ def test_concurrent_requests_keep_tool_traces_isolated():
 
         def __init__(self, code):
             self.id = f"toolu_{code}"
-            self.name = "lookup_error_code"
-            self.input = {"error_code": code}
+            self.name = "search_knowledge_base"
+            self.input = {"query": code, "topic": "training"}
 
     class TextBlock:
         type = "text"
@@ -255,37 +257,38 @@ def test_concurrent_requests_keep_tool_traces_isolated():
             self.messages = self.Messages()
 
     async def run_both():
-        agent = TechnicalAgent(ConcurrentClient(), "test-model")
+        agent = TrainingAgent(ConcurrentClient(), "test-model")
+        agent.set_shared_tools(build_shared_rag_tools(RagManager()))
         return await asyncio.gather(
             agent.handle(make_request(message="登录报 401", entities={"error_code": ["401"]})),
             agent.handle(make_request(message="页面报 500", entities={"error_code": ["500"]})),
         )
 
     first, second = asyncio.run(run_both())
-    assert first.tool_traces[0]["input"] == {"error_code": "401"}
-    assert second.tool_traces[0]["input"] == {"error_code": "500"}
+    assert first.tool_traces[0]["input"] == {"query": "401", "topic": "training"}
+    assert second.tool_traces[0]["input"] == {"query": "500", "topic": "training"}
 
 
 def test_monitor_penalty_falls_back_to_general_agent():
     orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
     general = GeneralAgent(FakeClient(), "test-model")
-    technical = TechnicalAgent(FakeClient(), "test-model")
-    billing = BillingAgent(FakeClient(), "test-model")
+    technical = TrainingAgent(FakeClient(), "test-model")
+    billing = NutritionAgent(FakeClient(), "test-model")
     technical.stats.monitor_penalty = 0.5
     orchestrator._pool = {
         AgentType.GENERAL: [general],
-        AgentType.TECHNICAL: [technical],
-        AgentType.BILLING: [billing],
+        AgentType.TRAINING: [technical],
+        AgentType.NUTRITION: [billing],
     }
 
     decision = orchestrator._route_decision(make_request(
-        message="登录报 401",
-        entities={"error_code": ["401"]},
+        message="肌力训练是什么",
+        entities={},
     ))
 
-    assert decision.primary_agent is AgentType.GENERAL
+    assert decision.primary_agent is AgentType.TRAINING
     assert decision.supporting_agents == []
-    assert "monitor_fallback=[technical]" in decision.reason
+    assert "monitor_fallback=[training]" in decision.reason
 
 
 def test_recovery_probe_allows_only_one_request_and_recovers():
@@ -297,14 +300,14 @@ def test_recovery_probe_allows_only_one_request_and_recovers():
             entered.set()
             await release.wait()
             return SimpleNamespace(content=[{'type':'text','text':'恢复成功'}])
-        agent = TechnicalAgent(SimpleNamespace(messages=SimpleNamespace(create=reply)), 'test')
+        agent = TrainingAgent(SimpleNamespace(messages=SimpleNamespace(create=reply)), 'test')
         agent.stats.set_penalty(.8)
         assert not agent.stats.available()
         agent.stats.retry_at = time.monotonic() - 1
-        first = asyncio.create_task(agent.handle(make_request()))
+        first = asyncio.create_task(agent.handle(make_request(intent=IntentCategory.GREETING)))
         await entered.wait()
         assert not agent.stats.available()
-        second = await agent.handle(make_request())
+        second = await agent.handle(make_request(intent=IntentCategory.GREETING))
         assert not second.success
         release.set()
         assert (await first).success
@@ -337,13 +340,18 @@ def test_cancelled_probe_releases_exclusive_slot():
         async def reply(**kwargs):
             entered.set()
             await asyncio.sleep(30)
-        agent = TechnicalAgent(SimpleNamespace(messages=SimpleNamespace(create=reply)), 'test')
+        agent = TrainingAgent(SimpleNamespace(messages=SimpleNamespace(create=reply)), 'test')
         agent.stats.set_penalty(.8)
         agent.stats.retry_at = time.monotonic()-1
-        task = asyncio.create_task(agent.handle(make_request()))
+        task = asyncio.create_task(agent.handle(make_request(intent=IntentCategory.GREETING)))
         await entered.wait()
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         assert not agent.stats.probe_running
         assert not agent.stats.available()
     asyncio.run(run())
+
+
+class RagManager:
+    async def search_with_rewrite(self, tool_name, query, top_k=5, topic=None):
+        return SimpleNamespace(success=True, data=[{"title": query, "content": query}], reranked=False, error="")

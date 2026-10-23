@@ -1,0 +1,190 @@
+[
+  {
+    "case_id": "general",
+    "http_status": 503,
+    "body": {
+      "conv_id": "fitness-verification-5e5edb5d3d154873bd497ddbccffc082",
+      "request_id": "0c7d890f-10b9-46e4-aa4f-55f709f1064c",
+      "response": "抱歉，处理您的请求时出现问题，请稍后重试。",
+      "intent": "fitness_policy",
+      "intent_group": "fitness_general",
+      "agent_type": "general",
+      "agent_types": [
+        "general"
+      ],
+      "primary_agent": "general",
+      "supporting_agents": [],
+      "tools_used": [],
+      "routing_reason": "intent=fitness_policy, group=fitness_general, primary=general, supporting=none, scores=[general=0.65, training=0.00, nutrition=0.00]",
+      "routing_confidence": 0.65,
+      "escalated": false,
+      "latency_ms": 2488.1,
+      "knowledge_used": false,
+      "entities": {
+        "goal": [],
+        "exercise_name": [],
+        "equipment": [],
+        "experience": [],
+        "food_name": [],
+        "supplement_name": []
+      },
+      "intent_confidence": 0.943,
+      "intent_source_scores": {
+        "llm": 0.99,
+        "embedding": 1.0,
+        "pattern": 0.5
+      },
+      "intent_embedding_source": "local-ngram",
+      "status": "failed",
+      "retryable": true,
+      "error_code": "agent_failed"
+    },
+    "trace": {
+      "request_id": "0c7d890f-10b9-46e4-aa4f-55f709f1064c",
+      "found": true,
+      "trace": {
+        "request_id": "0c7d890f-10b9-46e4-aa4f-55f709f1064c",
+        "timestamp": "2026-10-22T23:43:26.389201",
+        "intent": "fitness_policy",
+        "primary_agent": "general",
+        "supporting_agents": [],
+        "tools_used": [],
+        "tool_calls": [],
+        "escalated": false,
+        "latency_ms": 208.8,
+        "status": "failed",
+        "retryable": true
+      }
+    }
+  },
+  {
+    "case_id": "training",
+    "http_status": 503,
+    "body": {
+      "conv_id": "fitness-verification-a61a7694e8c140f58aaac987f64e7f1f",
+      "request_id": "c958170d-724f-4f08-ac08-5f7dc057005d",
+      "response": "抱歉，处理您的请求时出现问题，请稍后重试。",
+      "intent": "training",
+      "intent_group": "training",
+      "agent_type": "general",
+      "agent_types": [
+        "general"
+      ],
+      "primary_agent": "training",
+      "supporting_agents": [],
+      "tools_used": [],
+      "routing_reason": "intent=training, group=training, primary=training, supporting=none, scores=[training=1.02, general=0.15, nutrition=0.00]",
+      "routing_confidence": 1.0,
+      "escalated": false,
+      "latency_ms": 2599.7,
+      "knowledge_used": false,
+      "entities": {
+        "goal": [],
+        "exercise_name": [],
+        "equipment": [],
+        "experience": [],
+        "food_name": [],
+        "supplement_name": []
+      },
+      "intent_confidence": 0.9068,
+      "intent_source_scores": {
+        "llm": 0.95,
+        "embedding": 0.8339078479367938,
+        "pattern": 0.75
+      },
+      "intent_embedding_source": "local-ngram",
+      "status": "failed",
+      "retryable": true,
+      "error_code": "agent_failed"
+    },
+    "trace": {
+      "request_id": "c958170d-724f-4f08-ac08-5f7dc057005d",
+      "found": true,
+      "trace": {
+        "request_id": "c958170d-724f-4f08-ac08-5f7dc057005d",
+        "timestamp": "2026-10-22T23:43:29.008432",
+        "intent": "training",
+        "primary_agent": "training",
+        "supporting_agents": [],
+        "tools_used": [],
+        "tool_calls": [
+          {
+            "event": "agent_fallback",
+            "from_agent": "training",
+            "to_agent": "general",
+            "success": false
+          }
+        ],
+        "escalated": false,
+        "latency_ms": 334.1,
+        "status": "failed",
+        "retryable": true
+      }
+    }
+  },
+  {
+    "case_id": "nutrition",
+    "http_status": 503,
+    "body": {
+      "conv_id": "fitness-verification-6564f287b4d947a294ebd5073ce1160f",
+      "request_id": "b6e83142-108c-4c04-8983-9e35cc99a8ff",
+      "response": "抱歉，处理您的请求时出现问题，请稍后重试。",
+      "intent": "nutrition",
+      "intent_group": "nutrition",
+      "agent_type": "general",
+      "agent_types": [
+        "general"
+      ],
+      "primary_agent": "nutrition",
+      "supporting_agents": [],
+      "tools_used": [],
+      "routing_reason": "intent=nutrition, group=nutrition, primary=nutrition, supporting=none, scores=[nutrition=1.02, general=0.15, training=0.00]",
+      "routing_confidence": 1.0,
+      "escalated": false,
+      "latency_ms": 2661.9,
+      "knowledge_used": false,
+      "entities": {
+        "goal": [],
+        "exercise_name": [],
+        "equipment": [],
+        "experience": [],
+        "food_name": [],
+        "supplement_name": []
+      },
+      "intent_confidence": 0.8773,
+      "intent_source_scores": {
+        "llm": 0.97,
+        "embedding": 0.7416198487095662,
+        "pattern": 0.5
+      },
+      "intent_embedding_source": "local-ngram",
+      "status": "failed",
+      "retryable": true,
+      "error_code": "agent_failed"
+    },
+    "trace": {
+      "request_id": "b6e83142-108c-4c04-8983-9e35cc99a8ff",
+      "found": true,
+      "trace": {
+        "request_id": "b6e83142-108c-4c04-8983-9e35cc99a8ff",
+        "timestamp": "2026-10-22T23:43:31.678642",
+        "intent": "nutrition",
+        "primary_agent": "nutrition",
+        "supporting_agents": [],
+        "tools_used": [],
+        "tool_calls": [
+          {
+            "event": "agent_fallback",
+            "from_agent": "nutrition",
+            "to_agent": "general",
+            "success": false
+          }
+        ],
+        "escalated": false,
+        "latency_ms": 219.9,
+        "status": "failed",
+        "retryable": true
+      }
+    }
+  }
+]

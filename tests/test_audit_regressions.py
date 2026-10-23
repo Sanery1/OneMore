@@ -4,7 +4,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
-from agents.agent_orchestrator import TechnicalAgent, AgentStats, AgentCallResult, AgentType, AgentResponse, AgentOrchestrator
+from agents.agent_orchestrator import TrainingAgent, AgentStats, AgentCallResult, AgentType, AgentResponse, AgentOrchestrator
 from test_agent_orchestrator import make_request
 from core.intent_recognizer import IntentRecognizer, IntentCategory
 from tooling.tool_manager import MCPToolManager, Tool, CircuitBreaker, CircuitState
@@ -18,7 +18,7 @@ def test_old_inflight_completion_cannot_release_probe():
     async def run():
         entered = {k: asyncio.Event() for k in ('old', 'probe')}
         release = {k: asyncio.Event() for k in entered}
-        agent = TechnicalAgent(None, 'test')
+        agent = TrainingAgent(None, 'test')
         async def llm(req):
             entered[req.message].set()
             await release[req.message].wait()
@@ -58,10 +58,10 @@ def test_old_tool_success_cannot_close_new_circuit():
 def test_fallback_retains_failed_agent_trace():
     async def run():
         orch = AgentOrchestrator.__new__(AgentOrchestrator)
-        failed = AgentResponse(AgentType.TECHNICAL, 'failed', False, tools_used=['search'], tool_traces=[{'tool_name':'search'}])
+        failed = AgentResponse(AgentType.TRAINING, 'failed', False, tools_used=['search'], tool_traces=[{'tool_name':'search'}])
         recovered = AgentResponse(AgentType.GENERAL, 'ok', True)
-        orch._pool = {AgentType.TECHNICAL:[SimpleNamespace(stats=AgentStats(), handle=AsyncMock(return_value=failed))], AgentType.GENERAL:[SimpleNamespace(stats=AgentStats(), handle=AsyncMock(return_value=recovered))]}
-        result = await orch._execute(make_request(), AgentType.TECHNICAL)
+        orch._pool = {AgentType.TRAINING:[SimpleNamespace(agent_type=AgentType.TRAINING, stats=AgentStats(), handle=AsyncMock(return_value=failed))], AgentType.GENERAL:[SimpleNamespace(agent_type=AgentType.GENERAL, stats=AgentStats(), handle=AsyncMock(return_value=recovered))]}
+        result = await orch._execute(make_request(), AgentType.TRAINING)
         assert result.success and result.tools_used == ['search']
         assert result.tool_traces[0]['tool_name'] == 'search'
         assert result.tool_traces[1]['event'] == 'agent_fallback'
@@ -72,9 +72,9 @@ def test_fallback_retains_failed_agent_trace():
 def test_malformed_intent_confidence_falls_back(value):
     rec = IntentRecognizer.__new__(IntentRecognizer)
     rec._embedding_enabled, rec.threshold = True, .5
-    local = {'intent':IntentCategory.TECHNICAL_LOGIN,'confidence':.8}
-    intent, confidence, _ = rec._vote({'intent':IntentCategory.TECHNICAL_LOGIN,'confidence':value},local,local)
-    assert intent == IntentCategory.TECHNICAL_LOGIN and 0 <= confidence <= 1
+    local = {'intent':IntentCategory.EXERCISE_TECHNIQUE,'confidence':.8}
+    intent, confidence, _ = rec._vote({'intent':IntentCategory.EXERCISE_TECHNIQUE,'confidence':value},local,local)
+    assert intent == IntentCategory.EXERCISE_TECHNIQUE and 0 <= confidence <= 1
 
 
 def test_document_id_namespaces_do_not_collide():
@@ -127,8 +127,8 @@ def test_internal_intent_recognition_passes_entities():
     async def run():
         orch = AgentOrchestrator.__new__(AgentOrchestrator)
         orch._intent_recognizer = SimpleNamespace(recognize=AsyncMock(return_value=SimpleNamespace(
-            intent=IntentCategory.TECHNICAL_LOGIN,intent_group='technical',urgency=UrgencyLevel.MEDIUM,confidence=.9,entities={'error_code':['401']})))
-        orch._route_decision = lambda req: SimpleNamespace(multi_agent=False, primary_agent=AgentType.TECHNICAL,reason='',confidence=.9)
+            intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',urgency=UrgencyLevel.MEDIUM,confidence=.9,entities={'error_code':['401']})))
+        orch._route_decision = lambda req: SimpleNamespace(multi_agent=False, primary_agent=AgentType.TRAINING,reason='',confidence=.9)
         seen=[]
         async def execute(req, kind):
             seen.append(req.entities)
@@ -143,7 +143,7 @@ def test_internal_intent_recognition_passes_entities():
 def test_intent_evaluation_passes_history():
     from evaluation.evaluator import IntentEvaluator, IntentTestCase
     async def run():
-        recognizer = SimpleNamespace(recognize=AsyncMock(return_value=SimpleNamespace(intent=IntentCategory.REFUND,confidence=.9,reasoning='test')))
+        recognizer = SimpleNamespace(recognize=AsyncMock(return_value=SimpleNamespace(intent=IntentCategory.NUTRITION,confidence=.9,reasoning='test')))
         history=[{'role':'user','content':'想退款'}]
         await IntentEvaluator(recognizer).evaluate([IntentTestCase('多久到账','refund',{'history':history})])
         assert recognizer.recognize.call_args.kwargs['history'] == history

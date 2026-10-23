@@ -19,24 +19,24 @@ from tooling.knowledge_base import KnowledgeBase
                                      "not urgent", "this is not an emergency", "unknown issue"])
 def test_negation_and_english_substrings_do_not_force_urgent_routing(message):
     rec = IntentRecognizer.__new__(IntentRecognizer)
-    assert rec._urgency(message, IntentCategory.REFUND) == UrgencyLevel.LOW
+    assert rec._urgency(message, IntentCategory.NUTRITION) == UrgencyLevel.LOW
 
 
 def test_actual_urgent_clause_is_preserved_after_negated_clause():
     rec = IntentRecognizer.__new__(IntentRecognizer)
-    assert rec._urgency("退款不紧急，但系统崩溃需要立刻处理", IntentCategory.TECHNICAL) == UrgencyLevel.CRITICAL
+    assert rec._urgency("训练安排不紧急，但营养问题需要立刻说明", IntentCategory.NUTRITION) == UrgencyLevel.CRITICAL
 
 
 @pytest.mark.asyncio
 async def test_few_shot_examples_reach_model():
     rec = IntentRecognizer.__new__(IntentRecognizer)
     rec.model = "test"
-    create = AsyncMock(return_value=SimpleNamespace(content=[{"type": "text", "text": '{"intent":"refund","confidence":0.9}'}]))
+    create = AsyncMock(return_value=SimpleNamespace(content=[{"type": "text", "text": '{"intent":"nutrition","confidence":0.9}'}]))
     rec.client = SimpleNamespace(messages=SimpleNamespace(create=create))
     result = await rec._llm_recognize("退款", None)
-    assert result["intent"] == IntentCategory.REFUND
+    assert result["intent"] == IntentCategory.NUTRITION
     prompt = create.call_args.kwargs["messages"][0]["content"]
-    assert '消息: "我要申请退款" → 意图: refund' in prompt
+    assert '训练后吃什么' in prompt
 
 
 @pytest.mark.asyncio
@@ -91,16 +91,20 @@ def test_retrieval_retains_document_identity_and_version():
     assert result["document_id"] == "doc-1" and result["version"] == "v1"
 
 
-def test_switching_business_domain_clears_unrelated_fields():
-    old = merge_state({}, {"order_id": ["12345"], "amount": ["99元"]}, "billing", "退款", "one")
-    new = merge_state(old, {"error_code": ["401"]}, "technical", "登录失败", "two")
-    assert not new["entities"].get("order_id") and new["entities"]["error_code"] == ["401"]
+def test_switching_fitness_domain_keeps_relevant_fields_and_discards_legacy_fields():
+    old = merge_state({}, {"equipment": ["哑铃"], "order_id": ["123"]}, "training", "我用哑铃", "one")
+    new = merge_state(old, {"food_name": ["鸡蛋"]}, "nutrition", "训练后吃鸡蛋", "two")
+    assert new["entities"]["equipment"] == ["哑铃"]
+    assert new["entities"]["food_name"] == ["鸡蛋"]
+    assert "order_id" not in new["entities"]
 
 
-def test_neutral_order_request_keeps_order_for_next_billing_turn():
-    state = merge_state({}, {"order_id": ["12345"]}, "request", "帮我取消订单 #12345", "one")
-    next_state = merge_state(state, {"order_id": []}, "billing", "这笔订单怎么退款", "two")
-    assert next_state["entities"]["order_id"] == ["12345"]
+def test_person_mentions_keep_previous_fitness_fields_until_new_task():
+    state = merge_state({}, {"equipment": ["哑铃"]}, "training", "我用哑铃", "one")
+    next_state = merge_state(state, {}, "training", "换个人，帮我父亲问训练", "two")
+    assert next_state["entities"]["equipment"] == ["哑铃"]
+    reset_state = merge_state(next_state, {}, "training", "换个问题，解释有氧训练", "three")
+    assert not reset_state["entities"].get("equipment")
 
 
 @pytest.mark.asyncio
@@ -108,15 +112,15 @@ async def test_route_regression_does_not_replace_baseline_even_after_repeated_ru
     ev = EndToEndEvaluator.__new__(EndToEndEvaluator)
     ev._run_lock, ev._history, ev._baseline = asyncio.Lock(), [], None
     ev._baseline_path = tmp_path / "baseline.json"
-    answer = SimpleNamespace(response="回复", agent_type=AgentType.BILLING,
-                             intent=IntentCategory.REFUND, status="success", tools_used=[])
+    answer = SimpleNamespace(response="回复", agent_type=AgentType.NUTRITION,
+                             intent=IntentCategory.NUTRITION, status="success", tools_used=[])
     ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=answer))
     ev._judge = SimpleNamespace(_model="judge", _client=SimpleNamespace(base_url="test"), _max_tokens=4096,
                                judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
-    cases = [{"question": "退款", "expected_agent": "billing"}]
+    cases = [{"question": "退款", "expected_agent": "nutrition"}]
     assert (await ev.run(dialog_cases=cases)).pass_rate == 1
     baseline = ev._baseline_path.read_text()
-    answer.agent_type = AgentType.TECHNICAL
+    answer.agent_type = AgentType.TRAINING
     for _ in range(2):
         failed = await ev.run(dialog_cases=cases)
         assert failed.pass_rate == 0 and any("pass_rate" in item for item in failed.regressions)
@@ -131,21 +135,21 @@ async def test_parallel_partial_and_total_failure_are_distinguished(successful):
     orch._recent_tool_traces = deque(maxlen=10)
     orch._composer = ResponseComposer(None, "test")
     orch._execute = AsyncMock(side_effect=[
-        AgentResponse(AgentType.TECHNICAL, "技术回复" if successful else "失败", successful),
-        AgentResponse(AgentType.BILLING, "失败", False, status="failed"),
+        AgentResponse(AgentType.TRAINING, "技术回复" if successful else "失败", successful),
+        AgentResponse(AgentType.NUTRITION, "失败", False, status="failed"),
     ])
-    req = Request("技术和账单问题", "u", "c", intent=IntentCategory.TECHNICAL)
-    result = await orch.run_parallel(req, RoutingDecision(AgentType.TECHNICAL, [AgentType.BILLING]))
+    req = Request("技术和账单问题", "u", "c", intent=IntentCategory.TRAINING)
+    result = await orch.run_parallel(req, RoutingDecision(AgentType.TRAINING, [AgentType.NUTRITION]))
     assert result.status == ("partial" if successful else "failed")
     assert result.retryable is (not successful)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status,expected_agent", [("failed", "billing"), ("partial", "billing"), ("success", "technical")])
+@pytest.mark.parametrize("status,expected_agent", [("failed", "nutrition"), ("partial", "nutrition"), ("success", "training")])
 async def test_judge_cannot_turn_execution_failure_or_wrong_route_into_a_pass(status, expected_agent):
     ev = EndToEndEvaluator.__new__(EndToEndEvaluator)
     ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=SimpleNamespace(
-        response="回复", agent_type=AgentType.BILLING, intent=IntentCategory.REFUND, status=status, tools_used=[])))
+        response="回复", agent_type=AgentType.NUTRITION, intent=IntentCategory.NUTRITION, status=status, tools_used=[])))
     judge = AsyncMock(return_value=QualityScores(1, 1, 1, 1))
     ev._judge = SimpleNamespace(judge=judge)
     results = await ev._evaluate_dialog_case({"question": "退款", "expected_agent": expected_agent}, 0)
