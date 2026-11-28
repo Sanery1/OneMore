@@ -11,7 +11,7 @@
   - 人工升级摘要
   - 共享知识库 RAG
 
-不提供个人计划、摄入估算或旧客服业务操作。
+严守医疗诊断、术后康复与防虚构红线；不提供旧客服业务操作。
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ def general_tools() -> Dict[str, AgentToolSpec]:
             "inspect_request_context", "查看当前请求已有背景，不查询外部业务系统。",
             {"focus": {"type": "string"}}, inspect_request_context),
         "suggest_required_fields": make_tool(
-            "suggest_required_fields", "只澄清知识方向或缺少的名称，不为个人摄入估算收集身体指标。",
+            "suggest_required_fields", "澄清知识方向、缺少的名称或制定参考方案所需的基本条件。",
             {}, suggest_required_fields),
     }
 
@@ -146,3 +146,75 @@ def escalation_tools() -> Dict[str, AgentToolSpec]:
     return {"create_handoff_summary": make_tool(
         "create_handoff_summary", "生成交接摘要，不创建真实工单或人工队列。",
         {"reason": {"type": "string"}}, create_handoff_summary)}
+
+
+def build_fitness_tools(tool_manager: Any) -> Dict[str, AgentToolSpec]:
+    """复用本地工具定义；task_id 仅用于将调用关联到当前请求子任务。"""
+    import copy
+    from tooling.fitness import TOOL_DEFINITIONS, register_fitness_tools
+    if tool_manager is None:
+        return {}
+    register_fitness_tools(tool_manager)
+    tools = {}
+    for name, (_, description, _, schema) in TOOL_DEFINITIONS.items():
+        agent_schema = copy.deepcopy(schema)
+        agent_schema["properties"]["task_id"] = {"type": "string", "minLength": 1}
+        agent_schema["required"].append("task_id")
+
+        async def handler(req, args, name=name):
+            task_id = args["task_id"]
+            tasks = req.analysis.questions if req.analysis else ()
+            if not any(q.task_id == task_id and q.calculation_tool == name and not q.needs_clarification for q in tasks):
+                return {"success": False, "error": "计算必须对应本轮明确且参数齐全的任务", "source": "local_calculation"}
+            calculated = await tool_manager.call(name, {key: value for key, value in args.items() if key != "task_id"}, use_cache=False)
+            return {"success": calculated.success, "data": calculated.data if calculated.success else None,
+                    "error": calculated.error or "", "source": "local_calculation"}
+
+        tools[name] = AgentToolSpec(name, description, agent_schema, handler,
+                                    allowed_agents=("general", "training", "nutrition"))
+    return tools
+
+
+def successful_calculations(traces):
+    return {(t.get("task_id"), t.get("tool_name")) for t in traces
+            if t.get("source") == "local_calculation" and t.get("success") is True
+            and t.get("result_success") is True and t.get("task_id")}
+
+
+def missing_calculations(analysis, traces):
+    completed = successful_calculations(traces)
+    return [q for q in (analysis.questions if analysis else ())
+            if q.calculation_tool and not q.needs_clarification
+            and (q.task_id, q.calculation_tool) not in completed]
+
+
+def calculation_summary(traces):
+    """结果数字直接来自函数，模型只补充解释；重复调用同一任务采用最后一次成功结果。"""
+    labels = {"calculate_bmi": "BMI", "estimate_body_fat": "体脂率",
+              "calculate_waist_height_ratio": "腰高比", "calculate_waist_hip_ratio": "腰臀比",
+              "calculate_training_volume": "外部负重训练量", "calculate_pace": "平均配速",
+              "convert_nutrition_label": "营养标签换算", "calculate_macro_energy": "营养素对应能量"}
+    completed = {}
+    for trace in traces:
+        if (trace.get("task_id"), trace.get("tool_name")) in successful_calculations([trace]):
+            completed[trace["task_id"]] = trace
+    lines = []
+    nutrient_labels = {"energy_kcal": "能量(kcal)", "energy_kj": "能量(kJ)", "protein_g": "蛋白质(g)",
+                       "fat_g": "脂肪(g)", "carbohydrate_g": "碳水化合物(g)", "sodium_mg": "钠(mg)"}
+    for task_id, trace in sorted(completed.items(), key=lambda item: int(item[0].removeprefix("calc_"))):
+        data = trace.get("calculation_result") or {}
+        label = labels[trace["tool_name"]]
+        if "value" in data:
+            text = f"{label}：{data['value']} {data['unit']}"
+            if "speed_kmh" in data:
+                text += f"；平均速度：{data['speed_kmh']} km/h"
+        else:
+            text = f"{label}（{data.get('portion')} {data.get('portion_unit')}）：" + "；".join(
+                f"{nutrient_labels[key]}：{value}" for key, value in data.get("nutrients", {}).items())
+        if data.get("is_estimate"):
+            method = {"deurenberg_1991_adult": "Deurenberg成人公式", "general_4_9_4": "常规4/9/4系数"}.get(data.get("method"), data.get("method"))
+            text += f"（估算，方法：{method}）"
+        lines.append(f"第{task_id.removeprefix('calc_')}项 {text}")
+        if data.get("limitations"):
+            lines.append(data["limitations"])
+    return "\n".join(lines)

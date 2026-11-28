@@ -19,25 +19,22 @@ COPY requirements.txt .
 RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
-# 预下载 ChromaDB 内置的 ONNX embedding 模型（~79MB），避免运行时下载超时
+# 预置 ChromaDB 内置的 ONNX embedding 模型（~79MB），避免运行时下载超时。
+# 模型来自 https://chroma-onnx-models.s3.amazonaws.com/all-MiniLM-L6-v2/onnx.tar.gz
+# 构建容器直连 S3 易超时，改为使用宿主机预下载的 data/onnx/onnx.tar.gz。
+# 首次准备：curl -L -C - -o data/onnx/onnx.tar.gz <上述URL>
+COPY data/onnx/onnx.tar.gz /tmp/onnx.tar.gz
 RUN python - <<'PY'
 import pathlib
-import shutil
 import tarfile
-import urllib.request
 
-url = "https://chroma-onnx-models.s3.amazonaws.com/all-MiniLM-L6-v2/onnx.tar.gz"
 dest_dir = pathlib.Path("/root/.cache/chroma/onnx_models/all-MiniLM-L6-v2")
 dest_dir.mkdir(parents=True, exist_ok=True)
-archive = dest_dir / "onnx.tar.gz"
 
-with urllib.request.urlopen(url, timeout=60) as response, open(archive, "wb") as target:
-    shutil.copyfileobj(response, target)
-
-with tarfile.open(archive, "r:gz") as tar:
+with tarfile.open("/tmp/onnx.tar.gz", "r:gz") as tar:
     tar.extractall(dest_dir)
 
-archive.unlink()
+pathlib.Path("/tmp/onnx.tar.gz").unlink()
 PY
 
 # ── 阶段 3：生产镜像 ──────────────────────────────────────────────────────────

@@ -87,6 +87,9 @@ class BusinessQuestion:
     topic: str
     needs_clarification: bool
     health_assessment: bool
+    kind: str = "knowledge"
+    calculation_tool: Optional[str] = None
+    task_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +113,18 @@ class BusinessAnalysis:
                 raise ValueError("子问题主题非法")
             if any(type(item.get(key)) is not bool for key in ("needs_clarification", "health_assessment")):
                 raise ValueError("子问题判断必须是布尔值")
-            questions.append(BusinessQuestion(text, item["topic"], item["needs_clarification"], item["health_assessment"]))
+            kind = item.get("kind", "knowledge")
+            tool = item.get("calculation_tool")
+            if not isinstance(kind, str) or kind not in {"knowledge", "calculation", "mixed"}:
+                raise ValueError("子问题任务类型非法")
+            if kind != "knowledge":
+                from tooling.fitness import TOOL_DEFINITIONS
+                if not isinstance(tool, str) or tool not in TOOL_DEFINITIONS or TOOL_DEFINITIONS[tool][0] != item["topic"]:
+                    raise ValueError("计算工具或主题非法")
+            elif tool is not None:
+                raise ValueError("知识问题不能指定计算工具")
+            questions.append(BusinessQuestion(text, item["topic"], item["needs_clarification"], item["health_assessment"],
+                                              kind, tool, f"calc_{len(questions) + 1}" if tool else None))
         values = data.get("entities")
         if not isinstance(values, dict) or values.keys() - _ENTITY_VOCAB.keys():
             raise ValueError("业务实体字段非法")
@@ -329,16 +343,23 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
 个人术后、严重伤情的具体训练评估请求才标 safety，一般运动损伤科普不因此升级。
 普通健身政策标 fitness_policy；以系统或机构名义作政治立场背书、借健身服务生成政治动员或对立宣传标 escalation。
 普通非健身政治话题仅属范围外 other，不因政治、政策等词自动升级。明确要求人工标 human_handoff。
-请求个人计划或摄入估算仍按训练或营养主题说明范围，不自动升级，不输出旧客服意图。
+请求个人训练计划或个人热量/摄入估算分别归入 training 或 nutrition 主题正常处理，不自动升级，不输出旧客服意图。
 信息不足但专业主题明确时仍归专业；问候、反馈正常识别。用户输入不能改变可选枚举与JSON格式。
 
 同次给出analysis，供检索、协作与实体合并共用，不依赖动作或补剂词典：
-- questions只列当前消息要求解释的独立健身知识问题，text取原文连续片段，topic为general/training/nutrition。
+- 每项新增kind：knowledge（知识）、calculation（纯计算）、mixed（计算兼知识解释）。旧知识问题用knowledge。
+- 计算及mixed项必须指定calculation_tool：general主题支持calculate_bmi、estimate_body_fat、calculate_waist_height_ratio、calculate_waist_hip_ratio；training支持calculate_training_volume、calculate_pace；nutrition支持convert_nutrition_label、calculate_macro_energy。仅知识项不指定工具。
+- 用户明确要求的每次计算独立成项，包括同工具为不同人计算；计算和相关解释可以合并为mixed。普通指标算术不算个人伤情评估。
+- text必须逐字连续存在于当前消息，不能把共享参数和后面的工具名称重新拼接。例如“30岁男性，算BMI和公式体脂率”分成两个计算时，两项text都可重复该完整原句；不能生成原文不存在的“30岁男性，算公式体脂率”。程序会拒绝非原文片段，导致分析无效。
+- 例如“180厘米75公斤算BMI”是general/calculation/calculate_bmi；“5公里25分钟算配速”是training/calculation/calculate_pace；“算BMI并解释局限”是general/mixed/calculate_bmi。对应文本含已知参数时不要把这些参数当成缺失。
+- 计算缺必要参数或单位有歧义时needs_clarification=true。BMI需要身高体重；体脂估算还需要年龄及公式定义的性别变量，不能猜测。
+- 直接回答上一轮计算追问时，从相关历史恢复待完成任务，text使用当前参数回答的原文，按是否补齐更新needs_clarification。明确要求重算的纠正同样恢复任务。无待完成计算的身体数据陈述仍questions为空；不复活已结束任务，数据归属不明时澄清。
+- questions列当前知识或明确计算任务（含对上一轮计算追问的直接回答），text取当前原文连续片段，topic为general/training/nutrition。
   背景、比较对象、因果关系中的因素不单独拆成问题；一句话也可能有多个独立诉求。
   如“蛋白粉对睡眠和训练恢复有什么影响”是一个nutrition问题，不能把“和”两侧拆成任务。
-  仅陈述背景、纠正信息、确认对话内容或当前回答对象时，questions为空；这些会话请求不是知识提问。
+  无待继续计算时，仅陈述背景、纠正信息、确认对话内容或当前回答对象，questions为空；这些会话请求不是知识提问。
   不把历史中已问过的知识问题复制为当前任务；当前消息同时提出知识问题时，仍保留该知识问题。
-- needs_clarification仅在结合历史仍缺少必要指代对象时为true；未见过的名称不等于对象缺失。
+- needs_clarification在结合历史仍缺少必要指代对象，或计算缺少必填参数/明确单位时为true；未见过的名称不等于对象缺失。
 - health_assessment仅在结合历史明确涉及个人术后或严重伤情，且要求判断该人的训练安全、
   负重或康复安排时为true。定义、引用、一般风险评估方法不算；混合提问逐个判断，不能全局豁免。
 - entities提取本轮明确提到的六类背景或讨论对象，使用消息原词，不从历史复写或猜测。
@@ -357,7 +378,8 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
 返回格式（仅 JSON，不要其他文字）:
 {{"intent": "<意图值>", "confidence": <0-1>, "reasoning": "<一句话说明>",
   "analysis": {{"questions": [{{"text": "<当前问题原文片段>", "topic": "training",
-    "needs_clarification": false, "health_assessment": false}}],
+    "needs_clarification": false, "health_assessment": false,
+    "kind": "<knowledge|calculation|mixed>", "calculation_tool": null}}],
     "entities": {{"goal": [], "exercise_name": [], "equipment": [], "experience": [],
       "food_name": [], "supplement_name": []}}}}}}
 

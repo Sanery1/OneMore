@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
+from tooling.fitness.body_metrics import CalculationInputError
 
 logger = logging.getLogger(__name__)
 
@@ -244,6 +245,12 @@ class MCPToolManager:
             return ToolResult(success=True, data=data, tool_name=name,
                               latency_ms=latency, reranked=reranked)
 
+        except CalculationInputError as ex:
+            tool.stats.failed += 1
+            tool.stats.total_latency_ms += (time.monotonic() - t0) * 1000
+            if tool.breaker.state == CircuitState.HALF_OPEN:
+                tool.breaker.record_success(generation)
+            return ToolResult(False, None, name, error=str(ex))
         except asyncio.CancelledError:
             if tool.breaker.state == CircuitState.HALF_OPEN:
                 tool.breaker.record_failure(generation)

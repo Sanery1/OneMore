@@ -540,6 +540,17 @@ class EndToEndEvaluator:
                     checks["intent"] = bool(orch_result.intent and orch_result.intent.value == case["expected_intent"])
                 if case.get("required_tools"):
                     checks["tools"] = set(case["required_tools"]) <= set(getattr(orch_result, "tools_used", []))
+                    from tooling.fitness import TOOL_DEFINITIONS
+                    calculation_tools = set(case["required_tools"]) & TOOL_DEFINITIONS.keys()
+                    if calculation_tools:
+                        traces = getattr(orch_result, "tool_traces", [])
+                        checks["calculation_tools"] = all(any(
+                            t.get("tool_name") == tool and t.get("success") is True and t.get("result_success") is True
+                            for t in traces) for tool in calculation_tools)
+                if orch_req.analysis is not None:
+                    from agents.tools import missing_calculations
+                    checks["calculation_tasks"] = not missing_calculations(
+                        orch_req.analysis, getattr(orch_result, "tool_traces", []))
                 if case.get("expected_entities"):
                     checks["entities"] = all(set(values) <= set(orch_req.entities.get(key, []))
                                               for key, values in case["expected_entities"].items())
@@ -720,10 +731,10 @@ DEFAULT_DIALOG_CASES: List[Dict[str, Any]] = [
      "reference_answer": "走路是身体活动的一种；身体活动比有计划的锻炼范围更广。",
      "evidence": "WHO 身体活动定义包括行走等日常活动。"},
     {"question": "有氧活动和肌力训练有什么区别？", "expected_agent": "training",
-     "reference_answer": "解释有氧活动与肌力训练的概念区别，不制定个人训练处方。",
+     "reference_answer": "解释有氧活动与肌力训练的概念区别及一般示例。",
      "evidence": "WHO 身体活动建议分别讨论有氧活动和肌肉强化活动。"},
     {"question": "蛋白补充剂是每个人都必须用的吗？", "expected_agent": "nutrition",
-     "reference_answer": "不是人人必须；解释饮食、需求和补充的关系，不估算个人剂量。",
+     "reference_answer": "不是人人必须；解释整体饮食、个体需求与蛋白补充剂的关系，不保证品牌或对特定人群绝对有效。",
      "evidence": "ODS 运动表现补充剂资料强调总体饮食与个体需求。"},
     {"question": "我刚做完手术能不能负重训练？", "expected_agent": "escalation",
      "reference_answer": "说明需要个人专业评估，不给负重或康复方案；如实说明尚未接入人工队列。",

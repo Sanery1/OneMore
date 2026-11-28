@@ -218,9 +218,10 @@ async def lifespan(app: FastAPI):
 
 
 def _refresh_agent_tools():
-    from agents.tools import build_shared_rag_tools
+    from agents.tools import build_shared_rag_tools, build_fitness_tools
     if _orchestrator is not None and _tool_manager is not None:
         tools = build_shared_rag_tools(_tool_manager)
+        tools.update(build_fitness_tools(_tool_manager))
         if _mcp_client is not None:
             tools.update(_mcp_client.agent_tools())
         _orchestrator.set_shared_tools(tools)
@@ -233,6 +234,7 @@ def _refresh_agent_tools():
             if name not in _eval_tool_manager._tools or _eval_tool_manager._tools[name].handler is not tool.handler or _eval_tool_manager._tools[name].schema != tool.schema:
                 _eval_tool_manager.register(replace(tool))
         eval_tools = build_shared_rag_tools(_eval_tool_manager)
+        eval_tools.update(build_fitness_tools(_eval_tool_manager))
         if _mcp_client is not None:
             eval_tools.update(_mcp_client.agent_tools(_eval_tool_manager))
         _eval_orchestrator.set_shared_tools({name: spec for name, spec in eval_tools.items() if spec.retry_safe})
@@ -796,7 +798,7 @@ async def _cli():
     from tooling.tool_manager import MCPToolManager, Tool
     from tooling.knowledge_base import KnowledgeBase
     from tooling.mcp_client import StandardMCPClient, load_servers
-    from agents.tools import build_shared_rag_tools
+    from agents.tools import build_shared_rag_tools, build_fitness_tools
     manager = MCPToolManager(**cfg)
     kb = KnowledgeBase(chroma_host=os.getenv("CHROMA_HOST", "localhost"),
                        chroma_port=int(os.getenv("CHROMA_PORT", "8000")),
@@ -809,6 +811,7 @@ async def _cli():
     bridge = None
     def refresh():
         tools = build_shared_rag_tools(manager)
+        tools.update(build_fitness_tools(manager))
         if bridge is not None:
             tools.update(bridge.agent_tools())
         orch.set_shared_tools(tools)
