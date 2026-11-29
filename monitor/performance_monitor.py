@@ -157,7 +157,33 @@ class PerformanceMonitor:
                 buckets=(50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 30000, 50000), registry=self._registry),
             "tool_success_rate": Gauge("tool_success_rate", "工具成功率", ["tool"], registry=self._registry),
             "requests_total": Counter("requests_total", "总请求数", registry=self._registry),
+            # Memory V2 指标（不包含高基数 user_id 或敏感原值标签）
+            "memory_candidates_total": Counter("memory_candidates_total", "记忆候选处理计数", ["result", "reason"], registry=self._registry),
+            "memory_tokens_injected": Histogram("memory_tokens_injected", "每轮注入记忆 Token 数", ["role"],
+                buckets=(0, 100, 250, 500, 1000, 1500, 2000, 2500, 3000, 4000), registry=self._registry),
+            "memory_cache_total": Counter("memory_cache_total", "Redis 会话缓存命中与回源计数", ["outcome"], registry=self._registry),
+            "memory_safety_checks_total": Counter("memory_safety_checks_total", "安全约束命中计数", ["outcome"], registry=self._registry),
+            "memory_degraded_total": Counter("memory_degraded_total", "记忆读取超时或降级计数", ["stage"], registry=self._registry),
+            "memory_outbox_backlog": Gauge("memory_outbox_backlog", "Outbox 待处理任务数", registry=self._registry),
         }
+
+    def record_memory_event(self, name: str, payload: Dict[str, Any]) -> None:
+        """接收 MemoryService 上报的指标事件。"""
+        if name == "candidate" and "memory_candidates_total" in self._prom:
+            self._prom["memory_candidates_total"].labels(
+                result=str(payload.get("result", "unknown")),
+                reason=str(payload.get("reason", "unknown"))[:32],
+            ).inc()
+        elif name == "tokens_injected" and "memory_tokens_injected" in self._prom:
+            self._prom["memory_tokens_injected"].labels(role=str(payload.get("role", "general"))).observe(float(payload.get("tokens", 0)))
+        elif name == "cache" and "memory_cache_total" in self._prom:
+            self._prom["memory_cache_total"].labels(outcome="hit" if payload.get("hit") else "miss").inc()
+        elif name == "safety_check" and "memory_safety_checks_total" in self._prom:
+            self._prom["memory_safety_checks_total"].labels(outcome=str(payload.get("outcome", "checked"))).inc()
+        elif name == "degraded" and "memory_degraded_total" in self._prom:
+            self._prom["memory_degraded_total"].labels(stage=str(payload.get("stage", "unknown"))[:32]).inc()
+        elif name == "outbox_backlog" and "memory_outbox_backlog" in self._prom:
+            self._prom["memory_outbox_backlog"].set(float(payload.get("count", 0)))
 
     # ── 生命周期 ──────────────────────────────────────────────────────────────
 

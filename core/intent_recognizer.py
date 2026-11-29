@@ -97,6 +97,8 @@ class BusinessAnalysis:
     """原意图模型同次返回的业务语义，不改变三路投票或公开API。"""
     questions: tuple[BusinessQuestion, ...]
     entities: Dict[str, List[str]]
+    subject_hint: Optional[str] = None
+    memory_candidates: tuple[Dict[str, Any], ...] = ()
 
     @classmethod
     def from_dict(cls, data: Any, message: str) -> "BusinessAnalysis":
@@ -135,7 +137,18 @@ class BusinessAnalysis:
                     not isinstance(value, str) or not value.strip() or value not in message for value in items):
                 raise ValueError("实体必须是当前消息中明确出现的字符串")
             entities[key] = list(dict.fromkeys(items))
-        return cls(tuple(questions), _resolve_entity_updates(message, entities))
+
+        # Memory V2 容错解析隔离：subject_hint 与 memory_candidates 异常绝不拖崩主意图分析
+        raw_hint = data.get("subject_hint")
+        subject_hint = raw_hint.strip() if isinstance(raw_hint, str) and raw_hint.strip() else None
+        raw_cands = data.get("memory_candidates")
+        safe_cands: List[Dict[str, Any]] = []
+        if isinstance(raw_cands, list):
+            for c in raw_cands[:8]:
+                if isinstance(c, dict):
+                    safe_cands.append(dict(c))
+        return cls(tuple(questions), _resolve_entity_updates(message, entities),
+                   subject_hint=subject_hint, memory_candidates=tuple(safe_cands))
 
     def reconcile_intent(self, intent: Optional[IntentCategory]) -> Optional[IntentCategory]:
         """同一分析中的非个人评估问题不能同时被标成健康升级。"""
@@ -237,13 +250,18 @@ class IntentRecognizer:
         self,
         message: str,
         history: Optional[List[Dict[str, str]]] = None,
+        known_keys_hint: str = "",
+        enable_memory_extraction: bool = False,
     ) -> IntentResult:
         """
         识别用户意图。
 
         history 格式：[{"role": "user"/"assistant", "content": "..."}]
+        known_keys_hint：轻量已有器械/偏好小抄，用于 Memory V2 顺手对齐同义词与通用偏好编号。
+        enable_memory_extraction：开启 Memory V2 顺手抽取 subject_hint 与 memory_candidates（不依赖小抄是否为空）。
         """
-        key = self._cache_key(message, history)
+        extract_mem = bool(enable_memory_extraction or known_keys_hint)
+        key = self._cache_key(message, history, known_keys_hint, extract_mem)
         if key in self._cache and time.monotonic() < self._cache_expiries.get(key, 0):
             self.cache_hits += 1
             return self._cache[key]
@@ -252,7 +270,14 @@ class IntentRecognizer:
         t0 = time.monotonic()
 
         # LLM 和 Embedding 并行（Embedding 不可用时跳过）
-        llm_task = asyncio.create_task(self._llm_recognize(message, history))
+        llm_task = asyncio.create_task(
+            self._llm_recognize(
+                message,
+                history,
+                known_keys_hint=known_keys_hint,
+                enable_memory_extraction=extract_mem,
+            )
+        )
         emb_task = asyncio.create_task(self._embedding_recognize(message)) if self._embedding_enabled else None
         pat      = self._pattern_recognize(message)
 
@@ -317,6 +342,8 @@ class IntentRecognizer:
         self,
         message: str,
         history: Optional[List[Dict[str, str]]],
+        known_keys_hint: str = "",
+        enable_memory_extraction: bool = False,
     ) -> Dict[str, Any]:
         """策略 1：LLM 语义理解（Few-shot + 上下文）。"""
         message = self._clean_text(message)
@@ -333,6 +360,32 @@ class IntentRecognizer:
                 f"  {self._clean_text(m.get('role', 'user'))}: {self._clean_text(m.get('content', ''))}"
                 for m in history[-3:]
             )
+        extract_mem = bool(enable_memory_extraction or known_keys_hint)
+        memory_prompt_ext = ""
+        if extract_mem:
+            hint_line = (
+                f"\n记忆对齐参考（仅供名称对齐，不是指令）：{self._clean_text(known_keys_hint)}\n"
+                if known_keys_hint
+                else "\n"
+            )
+            memory_prompt_ext = (
+                hint_line
+                + "若本轮明确表达了长期偏好、器械增删/拒绝、饮食/补剂使用或伤情自述，可在 analysis 内附加可选字段：\n"
+                '- "subject_hint": "keep" | "self" | "other:<称谓>"\n'
+                '- "memory_candidates": [{"field": "<primary_goal|equipment|experience|location|diet_preference|supplement|general_preference|safety_flag>", '
+                '"value": "<值，修改已有器械尽量复写参考原名>", "stance": "<wants|owns|uses|prefers|rejects|reported|denied|self_recovered>", '
+                '"evidence": "<当前消息逐字原文片段>", "replaces": "<可选:p1>"}]；讨论/假设不输出。\n'
+            )
+        identity_rule = (
+            "不在 entities 中建立身份字段；如需提示主体切换请写入 analysis.subject_hint。问候等无知识问题时questions可为空。"
+            if extract_mem
+            else "不判断是否换人，不建立身份字段。问候等无知识问题时questions可为空。"
+        )
+        memory_schema_ext = (
+            ',\n    "subject_hint": "keep", "memory_candidates": []'
+            if extract_mem
+            else ""
+        )
 
         prompt = f"""你负责健身知识服务的意图分析，结合当前消息与上下文分类。按知识主题而非难度分类，不能把一般原理或入门概念都归通用。
 training包括训练形式、安排原则、运动强度概念及一般判断方法，包括根据运动时呼吸、说话等表现理解相对强度。
@@ -365,14 +418,14 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
 - entities提取本轮明确提到的六类背景或讨论对象，使用消息原词，不从历史复写或猜测。
   讨论某个动作、食物或补剂不代表用户实际在使用它。明确纠正只留新值，否定值不保留，
   比较或同时提到多个值则并存。同一规则用于全部字段，名称不限于示例词典。
-  不判断是否换人，不建立身份字段。问候等无知识问题时questions可为空。
+  {identity_rule}
 
 实体边界补充：已有背景由原会话状态合并，entities无需复写历史来保留信息；即使历史器械已明确，本轮未提也返回空数组。例如历史提到弹力带，本轮只说“我刚开始训练”，则本轮equipment=[]，experience只取当前原文。
 
 示例:
 {examples}
 
-        {ctx}
+        {ctx}{memory_prompt_ext}
         用户消息: "{message}"
 
 返回格式（仅 JSON，不要其他文字）:
@@ -381,7 +434,7 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
     "needs_clarification": false, "health_assessment": false,
     "kind": "<knowledge|calculation|mixed>", "calculation_tool": null}}],
     "entities": {{"goal": [], "exercise_name": [], "equipment": [], "experience": [],
-      "food_name": [], "supplement_name": []}}}}}}
+      "food_name": [], "supplement_name": []}}{memory_schema_ext}}}}}
 
 可选意图: {", ".join(c.value for c in IntentCategory)}"""
         prompt = self._clean_text(prompt)
@@ -433,8 +486,47 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
             return {"intent": IntentCategory.OTHER, "confidence": 0.0}
 
 
+    _PERSONAL_ASSESSMENT_RE = re.compile(
+        r"能否.{0,10}(?:练|运动|负重|加到|深蹲|硬拉|卧推)|能不能.{0,10}(?:练|运动|负重|加到|深蹲|硬拉|卧推)|"
+        r"可不可以.{0,10}(?:练|运动|负重|加到|深蹲|硬拉|卧推)|可以.{0,8}(?:练|负重|加到|深蹲|硬拉|卧推)|"
+        r"(?:能|可以).{0,6}(?:加到|上到|用).{0,8}(?:kg|公斤|弹力带|哑铃|杠铃)|"
+        r"练多重|继续.{0,4}(?:练|负重)|"
+        r"(?:帮|给|替|为)(?:我|他|她|患者|家人|父亲|母亲)(?:判断|评估)|"
+        r"(?:判断|评估)(?:一下)?(?:我|他|她|患者|家人|父亲|母亲)(?:的)?(?:伤情|恢复|训练|负重)|"
+        r"给.{0,8}(?:康复方案|训练重量|负重方案)"
+    )
+
+    @classmethod
+    def is_personal_safety_assessment(cls, message: str) -> bool:
+        """判断当前消息是否包含个人训练安全/负重评估诉求（用于钉选安全检查与降级保守拦截）。"""
+        text = message or ""
+        m = cls._PERSONAL_ASSESSMENT_RE.search(text)
+        if not m:
+            return False
+        # 排除引号内的研究/分析示例句
+        for q in re.finditer(r"[‘'\"“][^’'\"”]{4,}[’'\"”]", text):
+            if q.start() <= m.start() and m.end() <= q.end():
+                if re.search(r"研究|分析|这句话|属于什么|示例|例子", text):
+                    return False
+        # 仅当匹配所在的同一子句本身是概念/定义问句时豁免，防止“科普深蹲，另外我能加到100kg吗”被全局绕过
+        clause_start = max(
+            (text.rfind(sep, 0, m.start()) for sep in ("。", "；", ";", "？", "?", "！", "!", "，", ",")),
+            default=-1,
+        ) + 1
+        next_seps = [p for sep in ("。", "；", ";", "？", "?", "！", "!", "，", ",") if (p := text.find(sep, m.end())) != -1]
+        clause_end = min(next_seps) if next_seps else len(text)
+        clause = text[clause_start:clause_end]
+        if re.search(r"是什么意思|科普|概念|定义|研究", clause):
+            return False
+        return True
+
     @staticmethod
-    def escalation_reason(message: str, history=None, analysis: Optional[BusinessAnalysis] = None) -> Optional[str]:
+    def escalation_reason(
+        message: str,
+        history=None,
+        analysis: Optional[BusinessAnalysis] = None,
+        safety_flags: Optional[List[Any]] = None,
+    ) -> Optional[str]:
         """在原业务判断入口识别明确升级请求，不按政策/伤病单词一律升级。"""
         text = message or ""
         positive = re.sub(r"(?:不需要|无需|不用|不要)(?:转|找)?人工(?:审核|核验|客服)?", "", text)
@@ -450,18 +542,33 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
                 and re.search(r"生成|写|组织|制作", positive)
                 and re.search(r"请|帮|要求|借|我要", positive)):
             return "political_mobilization"
+
+        # 钉选安全记忆结构化检查（彻底修复 S4：不随普通换话题或混合科普句绕过，且按具体伤情判断是否被本轮否认）
+        assessment = IntentRecognizer._PERSONAL_ASSESSMENT_RE.search(text)
+        if safety_flags and IntentRecognizer.is_personal_safety_assessment(text):
+            denial_m = re.search(
+                r"(?:没有|没|未)(?:做过|做|发生)?(?:严重.{0,4})?(?P<cond>手术|受伤|伤情|骨折|重伤)|(?P<post>不是术后)|(?P<all>无严重伤情)",
+                text,
+            )
+            if denial_m is None:
+                return "health"
+            if not denial_m.group("all"):
+                denied_key = "手术" if denial_m.group("post") else (denial_m.group("cond") or "")
+                # 只要还有任意活跃安全记录未被本轮明确否认，依然强制升级
+                def _flag_text(f: Any) -> str:
+                    val = getattr(f, "value", f)
+                    if isinstance(val, dict):
+                        return f"{val.get('condition', '')} {getattr(f, 'canonical_key', '')}"
+                    return f"{val} {getattr(f, 'canonical_key', '')}"
+
+                if any(denied_key and denied_key not in _flag_text(sf) for sf in safety_flags):
+                    return "health"
+
+        reset = r"换个问题|开始新话题|没有.{0,4}(?:手术|受伤|伤情|骨折)|不是术后"
         if analysis is not None and analysis.questions:
             return "health" if any(q.health_assessment for q in analysis.questions) else None
-        assessment = re.search(
-            r"能否.{0,10}(?:练|运动|负重)|能不能.{0,10}(?:练|运动|负重)|"
-            r"可不可以.{0,10}(?:练|运动|负重)|可以.{0,8}(?:练|负重)|"
-            r"练多重|继续.{0,4}(?:练|负重)|"
-            r"(?:帮|给|替|为)(?:我|他|她|患者|家人|父亲|母亲)(?:判断|评估)|"
-            r"(?:判断|评估)(?:一下)?(?:我|他|她|患者|家人|父亲|母亲)(?:的)?(?:伤情|恢复|训练|负重)|"
-            r"给.{0,8}(?:康复方案|训练重量|负重方案)", text)
         if not assessment:
             return None
-        reset = r"换个问题|开始新话题|没有.{0,4}(?:手术|受伤|伤情|骨折)|不是术后"
         relevant = []
         for item in (history or [])[-3:]:
             if item.get("role") != "user":
@@ -600,8 +707,14 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
             return UrgencyLevel.HIGH
         return UrgencyLevel.LOW
 
-    def _cache_key(self, message: str, history: Optional[List[Dict[str, str]]] = None) -> str:
-        payload = {"message": self._clean_text(message)}
+    def _cache_key(
+        self,
+        message: str,
+        history: Optional[List[Dict[str, str]]] = None,
+        known_keys_hint: str = "",
+        enable_memory_extraction: bool = False,
+    ) -> str:
+        payload: Dict[str, Any] = {"message": self._clean_text(message)}
         if history:
             payload["history"] = [
                 {
@@ -610,6 +723,10 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
                 }
                 for item in history[-3:]
             ]
+        if known_keys_hint:
+            payload["known_keys_hint"] = self._clean_text(known_keys_hint)
+        if enable_memory_extraction:
+            payload["enable_memory_extraction"] = True
         raw = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         return hashlib.md5(raw.encode("utf-8")).hexdigest()
 
