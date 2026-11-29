@@ -211,6 +211,10 @@ class Request:
     knowledge_topic: Optional[str] = None  # 内部专业任务范围，不增加公开响应字段
     analysis: Optional[BusinessAnalysis] = None
     calculation_primary: Optional[AgentType] = None
+    memory_messages: Optional[List[Dict[str, str]]] = None  # Memory V2 原生多轮 messages
+    memory_bundle: Optional[Any] = field(default=None, repr=False)  # TurnMemoryBundle（供按角色投影）
+    memory_compiler: Optional[Any] = field(default=None, repr=False)  # async (bundle, role) -> CompiledContext
+    safety_flags: Optional[List[Any]] = None  # Memory V2 钉选安全自述
 
 
 @dataclass
@@ -367,7 +371,22 @@ class BaseAgent:
             return s.encode("utf-8", errors="ignore").decode("utf-8")
 
         messages = []
-        if req.context:
+        if req.memory_messages is not None:
+            # Memory V2：结构化档案/摘要作为数据块，近期问答作为原生多轮 messages 注入
+            if req.context:
+                messages.append({"role": "user", "content": f"[记忆背景数据]\n{_clean(req.context)}"})
+                messages.append({"role": "assistant", "content": "好的，我将仅把以上内容作为事实与上下文参考。"})
+            for item in req.memory_messages:
+                r = item.get("role")
+                c = _clean(str(item.get("content") or ""))
+                if r in ("user", "assistant") and c:
+                    if messages and messages[-1]["role"] == r:
+                        messages[-1]["content"] += "\n" + c
+                    else:
+                        messages.append({"role": r, "content": c})
+            if messages and messages[-1]["role"] == "user":
+                messages.append({"role": "assistant", "content": "好的。"})
+        elif req.context:
             messages.append({"role": "user", "content": f"[背景信息]\n{_clean(req.context)}"})
             messages.append({"role": "assistant", "content": "好的，我已了解背景信息。"})
         if req.entities:
@@ -840,7 +859,9 @@ class EscalationAgent(BaseAgent):
             intent = req.intent.value if req.intent else "unknown"
             urgency = req.urgency.name if req.urgency else "UNKNOWN"
             entities = json.dumps(req.entities or {}, ensure_ascii=False)
-            reason = IntentRecognizer.escalation_reason(req.message, req.history, req.analysis)
+            reason = IntentRecognizer.escalation_reason(
+                req.message, req.history, req.analysis, safety_flags=req.safety_flags
+            )
             if reason == "health" or req.intent == IntentCategory.SAFETY:
                 explanation = "这涉及个人术后或严重伤情的具体评估，超出自动健身知识答疑范围。请由具备资质的专业人员评估。"
             elif reason == "political_endorsement":
@@ -1081,8 +1102,17 @@ class AgentOrchestrator:
         self,
         message: str,
         history: Optional[List[Dict[str, str]]] = None,
+        known_keys_hint: str = "",
+        enable_memory_extraction: bool = False,
     ):
         """对外暴露意图识别供 Agent 路由使用；RAG 由 Agent 工具调用触发。"""
+        if enable_memory_extraction or known_keys_hint:
+            return await self._intent_recognizer.recognize(
+                message,
+                history=history,
+                known_keys_hint=known_keys_hint,
+                enable_memory_extraction=enable_memory_extraction,
+            )
         return await self._intent_recognizer.recognize(message, history=history)
 
     def _record_tool_trace(self, result: OrchestratorResult) -> None:
@@ -1218,7 +1248,7 @@ class AgentOrchestrator:
                 if req.intent not in {IntentCategory.SAFETY, IntentCategory.ESCALATION, IntentCategory.HUMAN_HANDOFF}:
                     req.intent = {"general": IntentCategory.FITNESS_GENERAL, "training": IntentCategory.TRAINING,
                                   "nutrition": IntentCategory.NUTRITION}[first.topic]
-        boundary = IntentRecognizer.escalation_reason(req.message, req.history, req.analysis)
+        boundary = IntentRecognizer.escalation_reason(req.message, req.history, req.analysis, safety_flags=req.safety_flags)
         if boundary:
             req.intent = (IntentCategory.SAFETY if boundary == "health" else
                           IntentCategory.HUMAN_HANDOFF if boundary == "human_handoff" else IntentCategory.ESCALATION)
@@ -1591,9 +1621,23 @@ class AgentOrchestrator:
                 task_message = "；".join(q.text for q in questions)
                 if analysis is not None:
                     analysis = BusinessAnalysis(tuple(questions), analysis.entities)
+        if req.memory_bundle is not None and req.memory_compiler is not None:
+            # Memory V2：按角色（或专业故障代答时的委托主题）做最小权限视图投影；空投影绝不回退主角色上下文
+            proj_role = topic if agent_type != AgentType.ESCALATION else "escalation"
+            compiled = await req.memory_compiler(req.memory_bundle, proj_role)
+            role_context = compiled.system_memory_block
+            role_messages = compiled.history_messages
+            if task_message != req.message:
+                scoped_context = (role_context + "\n原始问题：" + req.message) if role_context else ("原始问题：" + req.message)
+            else:
+                scoped_context = role_context
+        else:
+            role_messages = req.memory_messages
+            scoped_context = (req.context + "\n原始问题：" + req.message) if task_message != req.message else req.context
         scoped_req = replace(req, message=task_message, knowledge_topic=topic,
                              analysis=analysis,
-                             context=(req.context + "\n原始问题：" + req.message if task_message != req.message else req.context))
+                             memory_messages=role_messages,
+                             context=scoped_context)
         agent = self._best_agent(agent_type)
         if agent is None and agent_type != AgentType.ESCALATION:
             agent = self._best_agent(AgentType.GENERAL)

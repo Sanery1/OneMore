@@ -47,6 +47,7 @@ BANNER = r"""
 # ── 全局组件（lifespan 中初始化）─────────────────────────────────────────────
 _orchestrator = None
 _memory       = None
+_memory_v2    = None
 _tool_manager = None
 _monitor      = None
 _evaluator    = None
@@ -74,7 +75,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _tool_manager, _monitor, _evaluator, _skill_manager, _profile_updater, _mcp_client
+    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _skill_manager, _profile_updater, _mcp_client
 
     from core.access import identity
     identity("")  # 启动时验证生产鉴权配置
@@ -119,16 +120,57 @@ async def lifespan(app: FastAPI):
         trace_source="online",
     )
 
-    # 记忆管理器（Redis 工作记忆 + ChromaDB 情景记忆/用户画像）
-    _memory = MemoryManager(
-        redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"),
-        chroma_host=os.getenv("CHROMA_HOST", "chromadb"),
-        chroma_port=int(os.getenv("CHROMA_PORT", "8000")),
-        chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/app/data/chroma"),
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-    )
+    # 记忆管理器：默认启用 Memory V2（PostgreSQL + pgvector 权威主库 + Redis 热缓存/锁），
+    # 可通过 ECHOMIND_MEMORY_VERSION=v0 回退至旧版 MemoryManager。
+    mem_version = os.getenv("ECHOMIND_MEMORY_VERSION", "v2").strip().lower()
+    if mem_version == "v0":
+        _memory = MemoryManager(
+            redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"),
+            chroma_host=os.getenv("CHROMA_HOST", "chromadb"),
+            chroma_port=int(os.getenv("CHROMA_PORT", "8000")),
+            chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/app/data/chroma"),
+            api_key=cfg["api_key"],
+            base_url=cfg.get("base_url"),
+            model=cfg["model"],
+        )
+        _memory_v2 = None
+    else:
+        from memory.consolidation import MemoryConsolidator
+        from memory.service import MemoryService
+        from memory.stores.in_memory import InMemoryMemoryStore
+        from memory.stores.postgres import PostgresMemoryStore
+        from memory.stores.redis_cache import RedisSessionCacheStore
+
+        pg_dsn = os.getenv("DATABASE_URL", os.getenv("POSTGRES_DSN", "")).strip()
+        if pg_dsn:
+            pg_store = PostgresMemoryStore(pg_dsn)
+            try:
+                await pg_store.init_schema()
+                store = pg_store
+            except Exception as ex:
+                if os.getenv("ECHOMIND_ENV", "development").lower() == "production":
+                    raise RuntimeError("生产环境 Memory V2 PostgreSQL 不可用") from ex
+                logger.warning("PostgreSQL 不可用，开发环境降级为内存存储: %s", ex)
+                store = InMemoryMemoryStore()
+        else:
+            if os.getenv("ECHOMIND_ENV", "development").lower() == "production":
+                raise RuntimeError("生产环境必须配置 DATABASE_URL 以启用 Memory V2")
+            logger.info("未配置 DATABASE_URL，开发环境 Memory V2 使用内存存储")
+            store = InMemoryMemoryStore()
+
+        cache = RedisSessionCacheStore(redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"))
+        consolidator = MemoryConsolidator(
+            api_key=cfg["api_key"],
+            base_url=cfg.get("base_url"),
+            model=os.getenv("MEMORY_MODEL", "").strip() or cfg["model"],
+        )
+        _memory_v2 = MemoryService(
+            store=store,
+            cache=cache,
+            consolidator=consolidator,
+            read_timeout_s=float(os.getenv("MEMORY_READ_TIMEOUT_S", "2.0")),
+        )
+        _memory = None
 
     # MCP 工具管理器 + RAG 知识库（基于 ChromaDB 的真实检索）
     _tool_manager = MCPToolManager(
@@ -210,18 +252,26 @@ async def lifespan(app: FastAPI):
         baseline_path=os.getenv("EVAL_BASELINE_PATH", "/app/data/eval/baseline.json"),
     )
 
-    from core.concurrency import ProfileUpdater
-    _profile_updater = ProfileUpdater(_memory, workers=int(os.getenv("PROFILE_UPDATE_WORKERS", "4")))
-    _profile_updater.start()
+    if _memory_v2 is not None:
+        _memory_v2.set_metrics_hook(_monitor.record_memory_event)
+        _memory_v2.start_worker(workers=int(os.getenv("MEMORY_OUTBOX_WORKERS", "2")))
+        _profile_updater = None
+    else:
+        from core.concurrency import ProfileUpdater
+        _profile_updater = ProfileUpdater(_memory, workers=int(os.getenv("PROFILE_UPDATE_WORKERS", "4")))
+        _profile_updater.start()
     logger.info("FitQNA 已就绪")
     async with standard_mcp_server.session_manager.run():
         try:
             yield
         finally:
             await _eval_jobs.close()
-            await _profile_updater.close()
+            if _profile_updater is not None:
+                await _profile_updater.close()
             await _mcp_client.close()
             await _monitor.stop()
+            if _memory_v2 is not None:
+                await _memory_v2.close()
             if _memory is not None:
                 await _memory.close()
             configure(None)
@@ -269,6 +319,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from api.routes.memory import router as memory_v2_router
+app.include_router(memory_v2_router)
+
 
 @app.middleware("http")
 async def access_control(request: HTTPRequest, call_next):
@@ -282,7 +335,11 @@ async def access_control(request: HTTPRequest, call_next):
     if account is not None and request.url.path != "/health" and request.method != "OPTIONS":
         if not account:
             return JSONResponse({"detail": "需要有效 Bearer Token"}, status_code=401)
-        reader = request.url.path in {"/chat", "/search", "/knowledge/stats", "/skills", "/mcp", "/mcp/"}
+        reader = (
+            request.url.path in {"/chat", "/search", "/knowledge/stats", "/skills", "/mcp", "/mcp/"}
+            or request.url.path == "/memory"
+            or request.url.path.startswith("/memory/")
+        )
         if not reader and account["role"] != "admin":
             return JSONResponse({"detail": "该接口需要管理员权限"}, status_code=403)
     is_chat = request.url.path == "/chat" and request.method == "POST"
@@ -372,9 +429,9 @@ async def reload_skills():
 async def chat(req: ChatRequest, http_request: HTTPRequest):
     """
     主对话接口。完整流程：
-      记忆读取 → 意图识别 → Agent 路由 → 执行 → 记忆写入
+      记忆读取 → 意图识别 → Write-Gate & 路由 → Agent 编排 → 单事务记忆写入
     """
-    if _orchestrator is None or _memory is None:
+    if _orchestrator is None or (_memory_v2 is None and _memory is None):
         raise HTTPException(503, "服务未就绪")
 
     account = getattr(http_request.state, "account", None)
@@ -391,6 +448,9 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
             from fastapi.responses import JSONResponse
             return JSONResponse(reply.model_dump(), status_code=503)
         return reply
+
+    if _memory_v2 is not None:
+        return await _chat_v2(req, conv_id, client_id, started, render, OrcReq)
 
     from core.concurrency import ConversationBusyError, LeaseLostError
     try:
@@ -500,6 +560,286 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
         raise HTTPException(503, str(ex)) from ex
 
 
+async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: float, render, OrcReq):
+    """Memory V2 端到端聊天链路：版本校对缓存 → 意图+小抄 → 两段式 Write-Gate → 角色投影 → PG 单事务提交。"""
+    from core.concurrency import ConversationBusyError, LeaseLostError
+    from memory.stores.protocols import ConcurrencyConflictError
+
+    try:
+        async with asyncio.timeout(50), _memory_v2.conversation(req.user_id, conv_id):
+            receipt = await _memory_v2.get_turn_receipt(req.user_id, conv_id, client_id)
+            if receipt:
+                if receipt["message"] != req.message:
+                    raise HTTPException(409, "同一 client_request_id 不能用于不同消息")
+                previous = ChatResponse(**receipt["response"])
+                if previous.status != "failed" or not previous.retryable:
+                    return render(previous)
+
+            from monitor.tracing import RequestTrace, start_span, trace_context
+
+            request_trace = RequestTrace(
+                user_id=req.user_id,
+                conv_id=conv_id,
+                query=req.message,
+                metadata={"source": "online", "memory_version": "v2"},
+            )
+            with trace_context(request_trace):
+                try:
+                    # 1-2. PG 轻量版本校验 + Redis Cache-Aside 热状态加载
+                    with start_span("memory_v2:prepare", kind="internal") as prep_span:
+                        hot = await _memory_v2.prepare_turn(req.user_id, conv_id)
+                        prep_span.set_attribute("recent_turns", len(hot.recent_turns))
+                    history = []
+                    for turn in hot.recent_turns[-4:]:
+                        history.append({"role": "user", "content": turn.user_msg})
+                        history.append({"role": "assistant", "content": turn.assistant_msg})
+
+                    # 3. 意图识别（开启 Memory V2 顺手抽取，有小抄时附带对齐参考）
+                    known_hint = hot.known_keys.to_prompt_line()
+                    try:
+                        intent_result = await _orchestrator.recognize_intent(
+                            req.message,
+                            history=history or None,
+                            known_keys_hint=known_hint,
+                            enable_memory_extraction=True,
+                        )
+                    except TypeError:
+                        try:
+                            intent_result = await _orchestrator.recognize_intent(
+                                req.message, history=history or None, known_keys_hint=known_hint
+                            )
+                        except TypeError:
+                            intent_result = await _orchestrator.recognize_intent(req.message, history=history or None)
+
+                    analysis = getattr(intent_result, "analysis", None)
+                    requested_tool = None
+                    roles: List[str] = []
+                    if analysis is not None and analysis.questions:
+                        for q in analysis.questions:
+                            if q.topic not in roles:
+                                roles.append(q.topic)
+                            if q.calculation_tool and requested_tool is None:
+                                requested_tool = q.calculation_tool
+                    if not roles:
+                        grp = intent_result.intent_group
+                        roles = [grp if grp in {"training", "nutrition"} else "general"]
+
+                    # 4-6. 主体裁决 + 两段式 Write-Gate + 一次参数化 SQL 查询 + 动态合并 + 任务槽位推进
+                    # 当意图模型正常返回 analysis 时，画像/器械由 LLM 负责，规则画像仅在 analysis 缺失（超时降级）时兜底
+                    with start_span("memory_v2:route", kind="internal", roles=roles) as route_span:
+                        bundle = await _memory_v2.process_and_route(
+                            hot=hot,
+                            message=req.message,
+                            intent_value=intent_result.intent.value,
+                            intent_group=intent_result.intent_group,
+                            roles=roles,
+                            entities=intent_result.entities,
+                            requested_tool=requested_tool,
+                            subject_hint=getattr(analysis, "subject_hint", None),
+                            raw_llm_candidates=getattr(analysis, "memory_candidates", None),
+                            use_rule_profile_fallback=(analysis is None),
+                        )
+                        route_span.update_attributes({
+                            "degraded": bool(bundle.degraded),
+                            "safety_flag_count": len(bundle.effective_safety_flags or []),
+                            "has_active_task": bundle.active_task is not None,
+                        })
+
+                    # 降级保守策略（§4.4）：PG 记忆读取失败时，个人伤病安全评估与依赖历史参数的计算不瞎猜、不放行
+                    if bundle.degraded:
+                        from core.intent_recognizer import IntentRecognizer
+                        needs_conservative_safety = IntentRecognizer.is_personal_safety_assessment(req.message)
+                        needs_conservative_calc = bool(
+                            requested_tool and bundle.active_task is not None and bundle.active_task.missing_slots
+                        )
+                        if needs_conservative_safety or needs_conservative_calc:
+                            conservative_text = (
+                                "当前记忆库暂时不可用，无法核对你的历史伤情与安全限制，为确保安全暂不给出具体负重或训练判断，请稍后重试。"
+                                if needs_conservative_safety
+                                else "当前记忆库暂时不可用，无法读取你的历史身体指标，请稍后重试或在消息中直接提供完整参数。"
+                            )
+                            degraded_resp = ChatResponse(
+                                conv_id=conv_id,
+                                request_id=client_id,
+                                response=conservative_text,
+                                intent=intent_result.intent.value,
+                                intent_group=intent_result.intent_group,
+                                agent_type="escalation" if needs_conservative_safety else "general",
+                                agent_types=["escalation" if needs_conservative_safety else "general"],
+                                primary_agent="escalation" if needs_conservative_safety else "general",
+                                supporting_agents=[],
+                                tools_used=[],
+                                routing_reason="memory_degraded_conservative",
+                                routing_confidence=1.0,
+                                escalated=needs_conservative_safety,
+                                latency_ms=round((time.monotonic() - started) * 1000, 1),
+                                knowledge_used=False,
+                                entities=dict(intent_result.entities or {}),
+                                intent_confidence=round(intent_result.confidence, 4),
+                                intent_source_scores=intent_result.source_scores,
+                                intent_embedding_source=getattr(intent_result, "embedding_source", "local-ngram"),
+                                status="partial",
+                                retryable=True,
+                                error_code="memory_degraded",
+                            )
+                            request_trace.response = conservative_text
+                            request_trace.intent = intent_result.intent.value
+                            request_trace.intent_group = intent_result.intent_group
+                            request_trace.primary_agent = degraded_resp.primary_agent
+                            request_trace.agent_types = list(degraded_resp.agent_types)
+                            request_trace.routing_reason = degraded_resp.routing_reason
+                            request_trace.escalated = degraded_resp.escalated
+                            request_trace.status = "partial"
+                            request_trace.error_code = "memory_degraded"
+                            await _memory_v2.commit_turn(
+                                bundle=bundle,
+                                request_id=client_id,
+                                message=req.message,
+                                response=degraded_resp.model_dump(),
+                            )
+                            from fastapi.responses import JSONResponse
+                            return JSONResponse(
+                                degraded_resp.model_dump(),
+                                status_code=200,
+                                headers={"X-Memory-Degraded": "true"},
+                            )
+
+                    # 打通 PendingTask → AgentOrchestrator：当身体指标计算任务在本轮被续填/就绪，
+                    # 即使意图识别因插话滑出 3 轮窗口而返回 OTHER 或空 questions，也自动接续路由与计算约束
+                    orch_intent = intent_result.intent
+                    orch_intent_group = intent_result.intent_group
+                    effective_analysis = analysis
+                    if bundle.active_task is not None:
+                        from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory
+                        has_task_q = (
+                            effective_analysis is not None
+                            and any(q.calculation_tool == bundle.active_task.tool_name for q in effective_analysis.questions)
+                        )
+                        if not has_task_q:
+                            existing_qs = effective_analysis.questions if effective_analysis is not None else ()
+                            task_q = BusinessQuestion(
+                                text=req.message,
+                                topic="general",
+                                needs_clarification=bool(bundle.active_task.missing_slots),
+                                health_assessment=False,
+                                kind="calculation",
+                                calculation_tool=bundle.active_task.tool_name,
+                                task_id=f"calc_{len(existing_qs) + 1}",
+                            )
+                            effective_analysis = BusinessAnalysis(
+                                questions=existing_qs + (task_q,),
+                                entities=effective_analysis.entities if effective_analysis is not None else dict(intent_result.entities or {}),
+                                subject_hint=getattr(effective_analysis, "subject_hint", None),
+                                memory_candidates=getattr(effective_analysis, "memory_candidates", ()),
+                            )
+                        if orch_intent == IntentCategory.OTHER:
+                            orch_intent = IntentCategory.FITNESS_GENERAL
+                            orch_intent_group = "fitness_general"
+                        if "general" not in roles:
+                            roles = ["general"] + roles
+
+                    # 7. 预编译主角色上下文（多 Agent 并行时 _execute 会按各自角色分别投影）
+                    primary_compiled = await _memory_v2.compile_for_role(bundle, roles[0])
+
+                    # V2 仅传本轮抽取的实体，避免累积的 frame.entities 绕过角色投影或把已拒绝器械透传给其他 Agent
+                    current_entities = {k: list(v) for k, v in (intent_result.entities or {}).items()}
+
+                    orch_req = OrcReq(
+                        message=req.message,
+                        user_id=req.user_id,
+                        conv_id=conv_id,
+                        context=primary_compiled.system_memory_block,
+                        history=history or None,
+                        entities=current_entities,
+                        intent=orch_intent,
+                        intent_group=orch_intent_group,
+                        urgency=intent_result.urgency,
+                        intent_confidence=intent_result.confidence,
+                        request_id=request_trace.request_id,
+                        conversation_state=None,  # V2 由主体帧与记忆引擎接管，不走 V0 merge_state
+                        analysis=effective_analysis,
+                        memory_messages=primary_compiled.history_messages,
+                        memory_bundle=bundle,
+                        memory_compiler=_memory_v2.compile_for_role,
+                        safety_flags=bundle.effective_safety_flags,
+                    )
+
+                    async def before_unsafe_tool(name):
+                        marker = ChatResponse(
+                            conv_id=conv_id, request_id=orch_req.request_id,
+                            response="该请求涉及可能修改数据的工具，请先核验执行结果再发起新的请求。",
+                            intent=intent_result.intent.value, agent_type="unknown", escalated=False,
+                            latency_ms=(time.monotonic() - started) * 1000,
+                            status="failed", retryable=False, error_code="tool_outcome_unknown",
+                        )
+                        await _memory_v2.save_unsafe_marker(req.user_id, conv_id, client_id, req.message, marker.model_dump())
+
+                    orch_req.before_unsafe_tool = before_unsafe_tool
+
+                    # 8. 执行编排
+                    result = await _orchestrator.run(orch_req)
+
+                    response = ChatResponse(
+                        conv_id=conv_id,
+                        request_id=result.request_id,
+                        response=result.response,
+                        intent=result.intent.value if result.intent else "other",
+                        intent_group=intent_result.intent_group,
+                        agent_type=result.agent_type.value,
+                        agent_types=[agent_type.value for agent_type in result.agent_types],
+                        primary_agent=result.primary_agent.value if result.primary_agent else result.agent_type.value,
+                        supporting_agents=[agent_type.value for agent_type in result.supporting_agents],
+                        tools_used=result.tools_used,
+                        routing_reason=result.routing_reason,
+                        routing_confidence=result.routing_confidence,
+                        escalated=result.escalated,
+                        latency_ms=round((time.monotonic() - started) * 1000, 1),
+                        knowledge_used=any(t.get("tool_name") == "search_knowledge_base" and t.get("result_success") is True for t in result.tool_traces),
+                        entities=orch_req.entities,
+                        intent_confidence=round(intent_result.confidence, 4),
+                        intent_source_scores=intent_result.source_scores,
+                        intent_embedding_source=getattr(intent_result, "embedding_source", "local-ngram"),
+                        status=result.status,
+                        retryable=result.retryable,
+                        error_code=result.error_code,
+                    )
+
+                    # 9. PG 单事务原子落盘 + 刷新 Redis 缓存
+                    with start_span("memory_v2:commit", kind="internal"):
+                        await _memory_v2.commit_turn(
+                            bundle=bundle,
+                            request_id=client_id,
+                            message=req.message,
+                            response=response.model_dump(),
+                            tool_traces=result.tool_traces,
+                            extra_trace=_orchestrator.get_tool_trace(result.request_id),
+                        )
+                    rendered = render(response)
+                    if bundle.degraded:
+                        from fastapi.responses import JSONResponse
+                        if isinstance(rendered, JSONResponse):
+                            rendered.headers["X-Memory-Degraded"] = "true"
+                            return rendered
+                        return JSONResponse(response.model_dump(), status_code=200, headers={"X-Memory-Degraded": "true"})
+                    return rendered
+                except asyncio.CancelledError:
+                    if request_trace.status in {"success", "cancelled"}:
+                        request_trace.status = "timeout"
+                        request_trace.error_code = "TimeoutError"
+                    raise
+                except Exception as exc:
+                    request_trace.status = "failed"
+                    request_trace.error_code = type(exc).__name__
+                    raise
+                finally:
+                    if hasattr(_orchestrator, "finalize_and_store_trace"):
+                        await _orchestrator.finalize_and_store_trace(request_trace)
+    except TimeoutError as ex:
+        raise HTTPException(504, "本轮处理超过 50 秒，请使用相同 client_request_id 重试") from ex
+    except (ConversationBusyError, LeaseLostError, ConcurrencyConflictError) as ex:
+        raise HTTPException(503, str(ex)) from ex
+
+
 @app.get("/monitor")
 async def monitor_summary():
     """实时监控摘要：Agent 成功率、工具统计、告警、优化建议。"""
@@ -510,10 +850,14 @@ async def monitor_summary():
 
 @app.get("/trace/tool/{request_id}", response_model=ToolTraceResponse)
 async def get_tool_trace(request_id: str):
-    """查看某次请求的工具调用明细。"""
+    """查看某次请求的工具调用与记忆注入明细。"""
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
-    trace = await _memory.get_trace(request_id) if _memory else None
+    trace = None
+    if _memory_v2 is not None:
+        trace = await _memory_v2.get_trace(request_id)
+    if trace is None and _memory is not None:
+        trace = await _memory.get_trace(request_id)
     trace = trace or _orchestrator.get_tool_trace(request_id)
     return ToolTraceResponse(
         request_id=request_id,
@@ -524,10 +868,16 @@ async def get_tool_trace(request_id: str):
 
 @app.get("/trace/tools", response_model=RecentToolTracesResponse)
 async def list_recent_tool_traces(limit: int = 20):
-    """查看最近 N 次请求的工具调用明细。"""
+    """查看最近 N 次请求的工具与记忆轨迹明细。"""
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
-    return RecentToolTracesResponse(items=await _memory.recent_traces(limit) if _memory else _orchestrator.get_recent_tool_traces(limit=limit))
+    if _memory_v2 is not None:
+        items = await _memory_v2.recent_traces(limit)
+    elif _memory is not None:
+        items = await _memory.recent_traces(limit)
+    else:
+        items = _orchestrator.get_recent_tool_traces(limit=limit)
+    return RecentToolTracesResponse(items=items)
 
 
 async def _orch_get_trace(orch: Any, request_id: str) -> Optional[Dict[str, Any]]:

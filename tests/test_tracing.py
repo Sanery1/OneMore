@@ -840,6 +840,7 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
     orch._trace_source = "online"
 
     monkeypatch.setattr(api, "_memory", memory)
+    monkeypatch.setattr(api, "_memory_v2", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_profile_updater", None)
     monkeypatch.setattr(api, "_monitor", None)

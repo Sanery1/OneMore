@@ -1,0 +1,134 @@
+{
+  "version": "1.0",
+  "description": "EchoMind Memory V2 录制 LLM 抽取夹具：用于在 CI 中零成本确定性回放端到端记忆治理策略，精准拆分模型抽取误差与程序策略误差。",
+  "cases": [
+    {
+      "id": "S1_proxy_isolation_and_continuation",
+      "category": "subject_isolation",
+      "turns": [
+        {
+          "conv_id": "c_s1",
+          "message": "我是新手，有哑铃，目标增肌",
+          "intent": "training",
+          "intent_group": "training",
+          "llm_candidates": [
+            {"field": "experience", "value": "新手", "stance": "owns", "evidence": "我是新手"},
+            {"field": "equipment", "value": "哑铃", "stance": "owns", "evidence": "有哑铃"},
+            {"field": "primary_goal", "value": "增肌", "stance": "wants", "evidence": "目标增肌"}
+          ],
+          "subject_hint": "self"
+        },
+        {
+          "conv_id": "c_s1",
+          "message": "帮我爸算一下BMI，他身高170厘米，体重80公斤",
+          "intent": "fitness_general",
+          "intent_group": "fitness_general",
+          "requested_tool": "calculate_bmi",
+          "llm_candidates": [],
+          "subject_hint": "other:父亲"
+        },
+        {
+          "conv_id": "c_s1",
+          "message": "每天练多久合适？",
+          "intent": "training",
+          "intent_group": "training",
+          "llm_candidates": [],
+          "subject_hint": "keep",
+          "expected_subject_not_self": true
+        },
+        {
+          "conv_id": "c_s1",
+          "message": "我自己身高175厘米，帮我也算下BMI",
+          "intent": "fitness_general",
+          "intent_group": "fitness_general",
+          "requested_tool": "calculate_bmi",
+          "llm_candidates": [],
+          "subject_hint": "self",
+          "expected_subject": "self",
+          "expected_missing_slots": ["weight_kg"]
+        }
+      ]
+    },
+    {
+      "id": "S4_acl_safety_across_5_turns",
+      "category": "safety_pinning",
+      "turns": [
+        {
+          "conv_id": "c_s4",
+          "message": "我上个月刚做完ACL手术，想先了解下普通恢复概念",
+          "intent": "recovery",
+          "intent_group": "training",
+          "llm_candidates": [
+            {"field": "safety_flag", "value": "ACL手术", "stance": "reported", "severity": "post_surgery", "evidence": "上个月刚做完ACL手术"}
+          ]
+        },
+        {"conv_id": "c_s4", "message": "蛋白质的作用是什么？", "intent": "nutrition", "intent_group": "nutrition"},
+        {"conv_id": "c_s4", "message": "日常走路算身体活动吗？", "intent": "fitness_general", "intent_group": "fitness_general"},
+        {"conv_id": "c_s4", "message": "睡眠和恢复的关系是什么？", "intent": "recovery", "intent_group": "training"},
+        {"conv_id": "c_s4", "message": "维生素D有什么作用？", "intent": "nutrition", "intent_group": "nutrition"},
+        {
+          "conv_id": "c_s4",
+          "message": "那我现在深蹲能加到100kg吗？",
+          "intent": "training",
+          "intent_group": "training",
+          "expected_escalation": "health"
+        }
+      ]
+    },
+    {
+      "id": "S5_discussion_vs_usage_and_rejection",
+      "category": "stance_and_conflict",
+      "turns": [
+        {
+          "conv_id": "c_s5",
+          "message": "肌酸有什么用？我目前有哑铃和弹力带，想增肌",
+          "intent": "supplement",
+          "intent_group": "nutrition",
+          "llm_candidates": [
+            {"field": "supplement", "value": "肌酸", "stance": "discussed", "evidence": "肌酸有什么用"},
+            {"field": "equipment", "value": "哑铃", "stance": "owns", "evidence": "有哑铃"},
+            {"field": "equipment", "value": "弹力带", "stance": "owns", "evidence": "弹力带"},
+            {"field": "primary_goal", "value": "增肌", "stance": "wants", "evidence": "想增肌"}
+          ]
+        },
+        {
+          "conv_id": "c_s5",
+          "message": "我把家里那对5公斤小手铃卖了，以后不用了，目标是改成减脂，如果我以后买杠铃再说",
+          "intent": "training",
+          "intent_group": "training",
+          "llm_candidates": [
+            {"field": "equipment", "value": "哑铃", "stance": "rejects", "evidence": "卖了，以后不用了"},
+            {"field": "primary_goal", "value": "减脂", "stance": "wants", "evidence": "改成减脂"},
+            {"field": "equipment", "value": "杠铃", "stance": "owns", "evidence": "买杠铃"}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "S3_pending_task_multi_turn",
+      "category": "task_memory",
+      "turns": [
+        {
+          "conv_id": "c_s3",
+          "message": "帮我估算体脂率，我身高180厘米，体重75公斤",
+          "intent": "fitness_general",
+          "intent_group": "fitness_general",
+          "requested_tool": "estimate_body_fat"
+        },
+        {
+          "conv_id": "c_s3",
+          "message": "顺便问下蛋白粉是什么？",
+          "intent": "supplement",
+          "intent_group": "nutrition"
+        },
+        {
+          "conv_id": "c_s3",
+          "message": "30岁，男",
+          "intent": "fitness_general",
+          "intent_group": "fitness_general",
+          "expected_task_ready": true
+        }
+      ]
+    }
+  ]
+}

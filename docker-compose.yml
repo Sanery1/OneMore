@@ -5,7 +5,29 @@ name: echomind
 
 services:
 
-  # ── Redis 缓存（工作记忆）────────────────────────────────────────────────────
+  # ── PostgreSQL + pgvector（Memory V2 唯一权威个人记忆主库）────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: echomind-postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-echomind}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-echomind123}
+      - POSTGRES_DB=${POSTGRES_DB:-echomind}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    restart: unless-stopped
+    networks:
+      - echomind-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-echomind} -d ${POSTGRES_DB:-echomind}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis 缓存（会话锁、近期热缓存与排查日志）────────────────────────────────
   redis:
     image: redis:7-alpine
     container_name: echomind-redis
@@ -82,6 +104,8 @@ services:
       - .env
     environment:
       # 容器内固定值，覆盖 .env 中的本地路径
+      - ECHOMIND_MEMORY_VERSION=${ECHOMIND_MEMORY_VERSION:-v2}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-echomind}:${POSTGRES_PASSWORD:-echomind123}@postgres:5432/${POSTGRES_DB:-echomind}
       - REDIS_URL=redis://:${REDIS_PASSWORD:-echomind123}@redis:6379/0
       - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
       - EVAL_BASELINE_PATH=/app/data/eval/baseline.json
@@ -96,6 +120,8 @@ services:
       - ./config/mcp_servers.json:/app/config/mcp_servers.json:ro
       - ./logs:/app/logs
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
       chromadb:
@@ -144,6 +170,7 @@ networks:
 
 # ── 数据卷 ──────────────────────────────────────────────────────────────────
 volumes:
+  postgres-data:
   redis-data:
   chromadb-data:
   prometheus-data:
