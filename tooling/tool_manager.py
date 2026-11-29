@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
+from monitor.tracing import intern_docs_in_current_trace, start_span
 from tooling.fitness.body_metrics import CalculationInputError
 
 logger = logging.getLogger(__name__)
@@ -332,19 +333,35 @@ class MCPToolManager:
 原始查询: "{query}"
 返回 JSON 数组，例如: ["子查询1", "子查询2", "子查询3"]"""
         prompt = self._clean_text(prompt)
-        try:
-            resp = await asyncio.wait_for(self._client.messages.create(
-                model=self._model, max_tokens=512, temperature=0.3,
-                messages=[{"role": "user", "content": prompt}],
-            ), timeout=10)
-            raw = extract_text_content(resp.content)
-            s, e = raw.find("["), raw.rfind("]") + 1
-            queries = json.loads(raw[s:e])
-            # 原始查询也保留，去重
-            return list(dict.fromkeys([query] + [q[:2000] for q in queries if isinstance(q, str) and q.strip()][:n]))
-        except Exception as ex:
-            logger.warning(f"查询改写失败，使用原始查询: {ex}")
-            return [query]
+        model_name = getattr(self, "_model", None)
+        with start_span("query_rewrite", kind="query_rewrite", model=model_name, query=query, n=n) as rw_span:
+            try:
+                resp = await asyncio.wait_for(self._client.messages.create(
+                    model=self._model, max_tokens=512, temperature=0.3,
+                    messages=[{"role": "user", "content": prompt}],
+                ), timeout=10)
+                rw_span.set_usage_from_response(resp, model=model_name)
+                raw = extract_text_content(resp.content)
+                s, e = raw.find("["), raw.rfind("]") + 1
+                queries = json.loads(raw[s:e])
+                # 原始查询也保留，去重
+                sub_queries = list(dict.fromkeys([query] + [q[:2000] for q in queries if isinstance(q, str) and q.strip()][:n]))
+                rw_span.update_attributes({
+                    "llm_called": True,
+                    "sub_queries": sub_queries,
+                    "raw_output": raw,
+                    "fallback_to_original": False,
+                })
+                return sub_queries
+            except Exception as ex:
+                logger.warning(f"查询改写失败，使用原始查询: {ex}")
+                rw_span.update_attributes({
+                    "llm_called": True,
+                    "sub_queries": [query],
+                    "fallback_to_original": True,
+                })
+                rw_span.set_error(ex)
+                return [query]
 
     async def search_with_rewrite(
         self,
@@ -365,42 +382,94 @@ class MCPToolManager:
             return ToolResult(False, [], tool_name, error="query 必须是 1–2000 字符的非空文本")
         if topic is not None and (not isinstance(topic, str) or topic not in {"general", "training", "nutrition"}):
             return ToolResult(False, [], tool_name, error="topic 必须是 general、training 或 nutrition")
-        # 1. 查询改写：生成多角度子查询
-        sub_queries = await self.rewrite_query(query, n=3)
-        logger.info(f"查询改写: {query!r} → {sub_queries}")
 
-        # 2. 并行召回：所有子查询同时检索
-        recall_k = max(top_k, 5)
-        tasks = [
-            self.call(tool_name, {"query": q, "top_k": recall_k,
-                                 **({"topic": topic} if topic is not None else {})}, context, use_cache=True)
-            for q in sub_queries
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        with start_span(
+            f"retrieval:{tool_name}",
+            kind="retrieval",
+            tool_name=tool_name,
+            query=query,
+            top_k=top_k,
+            topic=topic,
+        ) as ret_span:
+            # 1. 查询改写：生成多角度子查询
+            sub_queries = await self.rewrite_query(query, n=3)
+            logger.info(f"查询改写: {query!r} → {sub_queries}")
+            ret_span.set_attribute("sub_queries", sub_queries)
 
-        # 3. 合并去重（按内容哈希去重）
-        seen, merged = set(), []
-        for r in results:
-            if isinstance(r, ToolResult) and r.success and isinstance(r.data, list):
-                for item in r.data:
-                    identity = ({k: item.get(k) for k in ("document_id", "title", "content", "chunk")}
-                                if isinstance(item, dict) and "content" in item else item)
-                    key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-                    if key not in seen:
-                        seen.add(key)
-                        merged.append(item)
+            # 2. 并行召回：所有子查询同时检索
+            recall_k = max(top_k, 5)
 
-        if not merged:
-            errors = "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error))
-            if errors:
-                return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：" + errors)
-            if any(isinstance(r, ToolResult) and r.success and isinstance(r.data, list) for r in results):
-                return ToolResult(success=False, data=[], tool_name=tool_name, error="检索未找到相关资料")
-            return ToolResult(success=False, data=[], tool_name=tool_name, error="检索无可用结果：")
+            async def _recall_one(sub_q: str) -> ToolResult:
+                call_params = {"query": sub_q, "top_k": recall_k, **({"topic": topic} if topic is not None else {})}
+                with start_span(
+                    "vector_recall",
+                    kind="vector_recall",
+                    tool_name=tool_name,
+                    sub_query=sub_q,
+                    top_k=recall_k,
+                    topic=topic,
+                ) as rec_span:
+                    res = await self.call(tool_name, call_params, context, use_cache=True)
+                    docs = res.data if isinstance(res.data, list) else []
+                    rec_span.update_attributes({
+                        "success": res.success,
+                        "cached": res.cached,
+                        "hit_count": len(docs),
+                        "results": intern_docs_in_current_trace(docs),
+                        "error": res.error or "",
+                    })
+                    if not res.success and res.error:
+                        rec_span.set_error(res.error)
+                    return res
 
-        # 4. 重排：用 LLM 对合并结果按相关性打分，取 Top-K
-        data, reranked = await self._rerank_with_status(query, merged, top_k)
-        return ToolResult(success=True, data=data, tool_name=tool_name, reranked=reranked)
+            tasks = [_recall_one(q) for q in sub_queries]
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            # 3. 合并去重（按内容哈希去重）
+            seen, merged = set(), []
+            for r in results:
+                if isinstance(r, ToolResult) and r.success and isinstance(r.data, list):
+                    for item in r.data:
+                        identity = ({k: item.get(k) for k in ("document_id", "title", "content", "chunk")}
+                                    if isinstance(item, dict) and "content" in item else item)
+                        key = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+                        if key not in seen:
+                            seen.add(key)
+                            merged.append(item)
+
+            ret_span.update_attributes({
+                "candidate_count": len(merged),
+                "candidates_before_rerank": intern_docs_in_current_trace(merged),
+            })
+
+            if not merged:
+                errors = "; ".join(dict.fromkeys(r.error for r in results if isinstance(r, ToolResult) and r.error))
+                if errors:
+                    err_msg, is_err = "检索无可用结果：" + errors, True
+                elif any(isinstance(r, ToolResult) and r.success and isinstance(r.data, list) for r in results):
+                    err_msg, is_err = "检索未找到相关资料", False
+                else:
+                    err_msg, is_err = "检索无可用结果：", True
+                ret_span.update_attributes({
+                    "success": False,
+                    "reranked": False,
+                    "result_count": 0,
+                    "final_results": [],
+                    "error": err_msg,
+                })
+                if is_err:
+                    ret_span.set_error(err_msg)
+                return ToolResult(success=False, data=[], tool_name=tool_name, error=err_msg)
+
+            # 4. 重排：用 LLM 对合并结果按相关性打分，取 Top-K
+            data, reranked = await self._rerank_with_status(query, merged, top_k)
+            ret_span.update_attributes({
+                "success": True,
+                "reranked": reranked,
+                "result_count": len(data),
+                "final_results": intern_docs_in_current_trace(data),
+            })
+            return ToolResult(success=True, data=data, tool_name=tool_name, reranked=reranked)
 
     # ── 结果重排（解决召回不好）──────────────────────────────────────────────
 
@@ -415,49 +484,84 @@ class MCPToolManager:
         解决问题：向量检索的相似度分数不等于"对用户有用"，
         LLM 能理解语义相关性，重排后 Top-K 质量显著提升。
         """
-        if len(items) <= top_k:
-            return items, False
+        model_name = getattr(self, "_model", None)
+        compact_before = intern_docs_in_current_trace(items)
+        with start_span(
+            "rerank",
+            kind="rerank",
+            model=model_name,
+            query=query,
+            top_k=top_k,
+            candidate_count=len(items),
+            rerank_preview_char_limit=200,
+        ) as rr_span:
+            rr_span.set_attribute("before_docs", compact_before)
+            if len(items) <= top_k:
+                rr_span.update_attributes({
+                    "skipped": True,
+                    "llm_called": False,
+                    "reranked": False,
+                    "after_docs": compact_before,
+                })
+                return items, False
 
-        # 将结果序列化为文本供 LLM 评分
-        items_text = "\n".join(f"{i}. {json.dumps(item, ensure_ascii=False)[:200]}"
-                               for i, item in enumerate(items))
-        prompt = f"""根据用户查询，对以下检索结果按相关性打分（0-10），返回 JSON 数组。
+            # 将结果序列化为文本供 LLM 评分（严格保留 [:200] 截断作为 Step 4 优化对比基线）
+            items_text = "\n".join(f"{i}. {json.dumps(item, ensure_ascii=False)[:200]}"
+                                   for i, item in enumerate(items))
+            prompt = f"""根据用户查询，对以下检索结果按相关性打分（0-10），返回 JSON 数组。
 用户查询: "{query}"
 检索结果:
 {items_text}
 
 返回格式（按相关性降序排列的索引列表）: [最相关的索引, ..., 最不相关的索引]
 只返回 JSON 数组，不要其他文字。"""
-        prompt = self._clean_text(prompt)
+            prompt = self._clean_text(prompt)
 
-        try:
-            resp = await asyncio.wait_for(self._client.messages.create(
-                model=self._model, max_tokens=2048, temperature=0.0,
-                messages=[{"role": "user", "content": prompt}],
-            ), timeout=30)
-            if getattr(resp, "stop_reason", None) == "max_tokens":
-                raise ValueError("重排输出被截断")
-            raw = extract_text_content(resp.content, separator="")
-            decoder = json.JSONDecoder()
-            order = None
-            for index, char in enumerate(raw):
-                if char == "[":
-                    try:
-                        candidate, _ = decoder.raw_decode(raw[index:])
-                    except ValueError:
-                        continue
-                    if isinstance(candidate, list):
-                        order = candidate
-                        break
-            if not order or any(type(i) is not int or not 0 <= i < len(items) for i in order):
-                raise ValueError("重排索引必须是非空、有效的整数列表")
-            # 去重后补齐模型遗漏的索引，避免召回结果无故消失。
-            order = list(dict.fromkeys(order))
-            order.extend(i for i in range(len(items)) if i not in order)
-            return [items[i] for i in order[:top_k]], True
-        except Exception as ex:
-            logger.warning("重排失败，返回原始顺序: %s", type(ex).__name__)
-            return items[:top_k], False
+            try:
+                resp = await asyncio.wait_for(self._client.messages.create(
+                    model=self._model, max_tokens=2048, temperature=0.0,
+                    messages=[{"role": "user", "content": prompt}],
+                ), timeout=30)
+                rr_span.set_usage_from_response(resp, model=model_name)
+                rr_span.set_attribute("llm_called", True)
+                if getattr(resp, "stop_reason", None) == "max_tokens":
+                    raise ValueError("重排输出被截断")
+                raw = extract_text_content(resp.content, separator="")
+                decoder = json.JSONDecoder()
+                order = None
+                for index, char in enumerate(raw):
+                    if char == "[":
+                        try:
+                            candidate, _ = decoder.raw_decode(raw[index:])
+                        except ValueError:
+                            continue
+                        if isinstance(candidate, list):
+                            order = candidate
+                            break
+                if not order or any(type(i) is not int or not 0 <= i < len(items) for i in order):
+                    raise ValueError("重排索引必须是非空、有效的整数列表")
+                # 去重后补齐模型遗漏的索引，避免召回结果无故消失。
+                order = list(dict.fromkeys(order))
+                order.extend(i for i in range(len(items)) if i not in order)
+                reranked_items = [items[i] for i in order[:top_k]]
+                rr_span.update_attributes({
+                    "skipped": False,
+                    "reranked": True,
+                    "order": order[:top_k],
+                    "after_docs": [compact_before[i] for i in order[:top_k]],
+                })
+                return reranked_items, True
+            except Exception as ex:
+                logger.warning("重排失败，返回原始顺序: %s", type(ex).__name__)
+                fallback_items = items[:top_k]
+                rr_span.update_attributes({
+                    "skipped": False,
+                    "llm_called": True,
+                    "reranked": False,
+                    "after_docs": compact_before[:top_k],
+                })
+                rr_span.set_error(ex)
+                return fallback_items, False
 
     # ── 缓存 ──────────────────────────────────────────────────────────────────
 

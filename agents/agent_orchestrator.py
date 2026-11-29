@@ -24,6 +24,7 @@ import re
 import time
 import uuid
 from collections import deque
+from contextlib import nullcontext
 from datetime import datetime
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -42,6 +43,15 @@ from agents.tools import (
 )
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
 from core.llm_utils import extract_text_content
+from monitor.tracing import (
+    RequestTrace,
+    TraceStore,
+    get_current_trace,
+    get_default_trace_store,
+    intern_docs_in_current_trace,
+    start_span,
+    trace_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +231,7 @@ class OrchestratorResult:
     status: str = "success"
     retryable: bool = False
     error_code: Optional[str] = None
+    trace: Optional[Dict[str, Any]] = None
 
 
 @dataclass
@@ -273,54 +284,82 @@ class BaseAgent:
 
     async def handle(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
-        if self.agent_type in (AgentType.TRAINING, AgentType.NUTRITION):
-            if not self.stats.available():
-                return AgentResponse(agent_type=self.agent_type, content="Agent 恢复探测中", success=False, status="failed", error_code="agent_busy")
-            if self.stats.retry_at:
-                self.stats.probe_running = True
-                self.stats.probe_owner = req.request_id
-        self.stats.total += 1
-        try:
-            call_result = await self._call_llm(req)
-            ms = (time.monotonic() - t0) * 1000
-            complete = call_result.status == "success"
-            self.stats.record(complete, ms, req.request_id)
-            self.stats.success += int(complete)
-            self.stats.total_ms += ms
-            escalate = self._needs_escalation(call_result.content)
-            return AgentResponse(
-                agent_type=self.agent_type,
-                content=call_result.content,
-                success=call_result.status != "failed",
-                latency_ms=ms,
-                escalate=escalate,
-                tools_used=call_result.tools_used,
-                tool_traces=call_result.tool_traces,
-                status=call_result.status,
-                error_code="calculation_failed" if call_result.status == "failed" else None,
-            )
-        except asyncio.CancelledError:
-            elapsed = (time.monotonic() - t0) * 1000
-            self.stats.total_ms += elapsed
-            self.stats.record(False, elapsed, req.request_id)
-            raise
-        except Exception as ex:
-            ms = (time.monotonic() - t0) * 1000
-            self.stats.record(False, ms, req.request_id)
-            self.stats.total_ms += ms
-            logger.error(f"{self.agent_type.value} 处理失败: {ex}")
-            tools_used = ex.tools_used if isinstance(ex, AgentCallError) else []
-            tool_traces = ex.tool_traces if isinstance(ex, AgentCallError) else []
-            return AgentResponse(
-                agent_type=self.agent_type,
-                content="抱歉，处理您的请求时出现问题，请稍后重试。",
-                success=False,
-                latency_ms=ms,
-                tools_used=list(tools_used),
-                tool_traces=list(tool_traces),
-                status="failed",
-                error_code="agent_failed",
-            )
+        with start_span(
+            f"agent:{self.agent_type.value}",
+            kind="agent_turn",
+            model=self._model,
+            agent_type=self.agent_type.value,
+            task_message=req.message,
+            knowledge_topic=req.knowledge_topic or self.agent_type.value,
+        ) as turn_span:
+            if self.agent_type in (AgentType.TRAINING, AgentType.NUTRITION):
+                if not self.stats.available():
+                    turn_span.update_attributes({"success": False, "status": "failed", "error_code": "agent_busy"})
+                    turn_span.set_error("agent_busy")
+                    return AgentResponse(agent_type=self.agent_type, content="Agent 恢复探测中", success=False, status="failed", error_code="agent_busy")
+                if self.stats.retry_at:
+                    self.stats.probe_running = True
+                    self.stats.probe_owner = req.request_id
+            self.stats.total += 1
+            try:
+                call_result = await self._call_llm(req)
+                ms = (time.monotonic() - t0) * 1000
+                complete = call_result.status == "success"
+                self.stats.record(complete, ms, req.request_id)
+                self.stats.success += int(complete)
+                self.stats.total_ms += ms
+                escalate = self._needs_escalation(call_result.content)
+                resp_obj = AgentResponse(
+                    agent_type=self.agent_type,
+                    content=call_result.content,
+                    success=call_result.status != "failed",
+                    latency_ms=ms,
+                    escalate=escalate,
+                    tools_used=call_result.tools_used,
+                    tool_traces=call_result.tool_traces,
+                    status=call_result.status,
+                    error_code="calculation_failed" if call_result.status == "failed" else None,
+                )
+                turn_span.update_attributes({
+                    "success": resp_obj.success,
+                    "status": resp_obj.status,
+                    "escalate": resp_obj.escalate,
+                    "tools_used": resp_obj.tools_used,
+                    "error_code": resp_obj.error_code,
+                    "response": resp_obj.content,
+                })
+                if not resp_obj.success:
+                    turn_span.set_error(resp_obj.error_code or "agent_failed")
+                return resp_obj
+            except asyncio.CancelledError:
+                elapsed = (time.monotonic() - t0) * 1000
+                self.stats.total_ms += elapsed
+                self.stats.record(False, elapsed, req.request_id)
+                raise
+            except Exception as ex:
+                ms = (time.monotonic() - t0) * 1000
+                self.stats.record(False, ms, req.request_id)
+                self.stats.total_ms += ms
+                logger.error(f"{self.agent_type.value} 处理失败: {ex}")
+                tools_used = ex.tools_used if isinstance(ex, AgentCallError) else []
+                tool_traces = ex.tool_traces if isinstance(ex, AgentCallError) else []
+                turn_span.update_attributes({
+                    "success": False,
+                    "status": "failed",
+                    "tools_used": list(tools_used),
+                    "error_code": "agent_failed",
+                })
+                turn_span.set_error(ex)
+                return AgentResponse(
+                    agent_type=self.agent_type,
+                    content="抱歉，处理您的请求时出现问题，请稍后重试。",
+                    success=False,
+                    latency_ms=ms,
+                    tools_used=list(tools_used),
+                    tool_traces=list(tool_traces),
+                    status="failed",
+                    error_code="agent_failed",
+                )
 
     async def _call_llm(self, req: Request) -> AgentCallResult:
         req = replace(req, knowledge_topic=req.knowledge_topic or self.agent_type.value)
@@ -355,7 +394,7 @@ class BaseAgent:
         try:
             if retrieval_required and "search_knowledge_base" not in tools:
                 raise AgentCallError("健身知识工具尚未接入", tools_used, tool_traces)
-            for _ in range(3):
+            for turn_idx in range(3):
                 request_kwargs: Dict[str, Any] = {
                     "model": self._model,
                     "max_tokens": self.profile.max_tokens,
@@ -372,11 +411,28 @@ class BaseAgent:
                         }
                         for spec in tools.values()
                     ]
-                resp = await asyncio.wait_for(
-                    self._client.messages.create(**request_kwargs),
-                    timeout=max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15)),
-                )
-                tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
+                with start_span(
+                    f"llm_call:{self.agent_type.value}#{turn_idx + 1}",
+                    kind="llm_call",
+                    model=self._model,
+                    agent_type=self.agent_type.value,
+                    turn=turn_idx + 1,
+                    temperature=self.profile.temperature,
+                    max_tokens=self.profile.max_tokens,
+                ) as llm_span:
+                    resp = await asyncio.wait_for(
+                        self._client.messages.create(**request_kwargs),
+                        timeout=max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15)),
+                    )
+                    llm_span.set_usage_from_response(resp, model=self._model)
+                    tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
+                    llm_span.update_attributes({
+                        "llm_called": True,
+                        "stop_reason": getattr(resp, "stop_reason", None),
+                        "tool_use_count": len(tool_uses),
+                        "tool_use_names": [self._block_value(b, "name") for b in tool_uses],
+                        "output_text": extract_text_content(resp.content),
+                    })
                 if not tool_uses:
                     content = extract_text_content(resp.content).strip()
                     if not content:
@@ -429,42 +485,68 @@ class BaseAgent:
                     call_success = True
                     result_success: Optional[bool] = None
                     error_text = ""
-                    if spec is None:
-                        call_success = False
-                        result: Any = {"success": False, "error": f"工具不在 {self.agent_type.value} Agent 白名单中"}
-                        error_text = result["error"]
-                    else:
-                        try:
-                            self._validate_tool_input(spec, args)
-                            if retrieval_required and not retrieval_attempted and name != "search_knowledge_base":
-                                if name not in TOOL_DEFINITIONS:
-                                    raise ValueError("知识问题必须先调用知识检索工具")
-                            if name == "search_knowledge_base":
-                                if args.get("topic") != req.knowledge_topic:
-                                    raise ValueError("检索主题必须与当前专业任务一致")
-                                retrieval_attempted = True
-                            if not spec.retry_safe:
-                                operation = json.dumps([name, args], sort_keys=True, ensure_ascii=True)
-                                if operation in req.unsafe_tool_calls:
-                                    raise ValueError("同一请求不能重复执行相同的副作用工具操作，请先核验结果")
-                                req.unsafe_tool_calls.add(operation)
-                            req.tool_attempts.append({"tool_name": name, "retry_safe": spec.retry_safe})
-                            if not spec.retry_safe and req.before_unsafe_tool is not None:
-                                await req.before_unsafe_tool(name)
-                            result = spec.handler(req, args)
-                            if inspect.isawaitable(result):
-                                result = await result
-                            tools_used.append(name)
-                            if isinstance(result, dict) and "success" in result:
-                                result_success = bool(result.get("success"))
-                        except Exception as ex:
+                    with start_span(
+                        f"tool:{name}",
+                        kind="tool_call",
+                        agent_type=self.agent_type.value,
+                        tool_name=name,
+                        tool_use_id=tool_use_id,
+                        input=dict(args) if isinstance(args, dict) else args,
+                    ) as tool_span:
+                        if spec is None:
                             call_success = False
-                            logger.warning("Agent 工具 %s 执行失败: %s", name, ex)
-                            error_text = str(ex)
-                            result = {"success": False, "error": error_text}
+                            result: Any = {"success": False, "error": f"工具不在 {self.agent_type.value} Agent 白名单中"}
+                            error_text = result["error"]
+                        else:
+                            try:
+                                self._validate_tool_input(spec, args)
+                                if retrieval_required and not retrieval_attempted and name != "search_knowledge_base":
+                                    if name not in TOOL_DEFINITIONS:
+                                        raise ValueError("知识问题必须先调用知识检索工具")
+                                if name == "search_knowledge_base":
+                                    if args.get("topic") != req.knowledge_topic:
+                                        raise ValueError("检索主题必须与当前专业任务一致")
+                                    retrieval_attempted = True
+                                if not spec.retry_safe:
+                                    operation = json.dumps([name, args], sort_keys=True, ensure_ascii=True)
+                                    if operation in req.unsafe_tool_calls:
+                                        raise ValueError("同一请求不能重复执行相同的副作用工具操作，请先核验结果")
+                                    req.unsafe_tool_calls.add(operation)
+                                req.tool_attempts.append({"tool_name": name, "retry_safe": spec.retry_safe})
+                                if not spec.retry_safe and req.before_unsafe_tool is not None:
+                                    await req.before_unsafe_tool(name)
+                                result = spec.handler(req, args)
+                                if inspect.isawaitable(result):
+                                    result = await result
+                                tools_used.append(name)
+                                if isinstance(result, dict) and "success" in result:
+                                    result_success = bool(result.get("success"))
+                            except Exception as ex:
+                                call_success = False
+                                logger.warning("Agent 工具 %s 执行失败: %s", name, ex)
+                                error_text = str(ex)
+                                result = {"success": False, "error": error_text}
+                        if not error_text and isinstance(result, dict):
+                            error_text = str(result.get("error", "") or "")
+                        span_output = result
+                        if (
+                            name == "search_knowledge_base"
+                            and isinstance(result, dict)
+                            and isinstance(result.get("results"), list)
+                        ):
+                            span_output = {**result, "results": intern_docs_in_current_trace(result["results"])}
+                        tool_span.update_attributes({
+                            "output": span_output,
+                            "success": call_success,
+                            "result_success": result_success,
+                            "cached": bool(result.get("cached")) if isinstance(result, dict) else False,
+                            "reranked": bool(result.get("reranked")) if isinstance(result, dict) else False,
+                            "error": error_text,
+                            "source": result.get("source", "local") if isinstance(result, dict) else "local",
+                        })
+                        if not call_success:
+                            tool_span.set_error(error_text or "tool_call_failed")
                     tool_latency_ms = (time.monotonic() - tool_t0) * 1000
-                    if not error_text and isinstance(result, dict):
-                        error_text = str(result.get("error", "") or "")
                     if name == "search_knowledge_base" and retrieval_attempted:
                         evidence_available = evidence_available or bool(
                             call_success and isinstance(result, dict) and result.get("success") and result.get("results"))
@@ -748,38 +830,52 @@ class EscalationAgent(BaseAgent):
 
     async def handle(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
-        self.stats.total += 1
-        intent = req.intent.value if req.intent else "unknown"
-        urgency = req.urgency.name if req.urgency else "UNKNOWN"
-        entities = json.dumps(req.entities or {}, ensure_ascii=False)
-        reason = IntentRecognizer.escalation_reason(req.message, req.history, req.analysis)
-        if reason == "health" or req.intent == IntentCategory.SAFETY:
-            explanation = "这涉及个人术后或严重伤情的具体评估，超出自动健身知识答疑范围。请由具备资质的专业人员评估。"
-        elif reason == "political_endorsement":
-            explanation = "本请求要求以系统或机构名义作政治立场背书，需要人工核验。"
-        elif reason == "political_mobilization":
-            explanation = "本请求借健身服务生成政治动员或对立宣传，需要人工核验。"
-        else:
-            explanation = "用户要求人工核验，或本轮发现已确认的升级条件。"
-        content = (
-            "需人工核验\n\n"
-            f"升级原因：{explanation}\n"
-            f"交接摘要：{req.message[:240]}\n"
-            f"已有信息：{entities}\n"
-            "本系统当前只生成升级原因和交接摘要，尚未接入真实人工队列，也不代表已有真人接手。"
-        )
-        ms = (time.monotonic() - t0) * 1000
-        self.stats.success += 1
-        self.stats.total_ms += ms
-        self.stats.record(True, ms, req.request_id)
-        return AgentResponse(
-            agent_type=self.agent_type,
-            content=content,
-            success=True,
-            latency_ms=ms,
-            escalate=True,
-            tools_used=[],
-        )
+        with start_span(
+            f"agent:{self.agent_type.value}",
+            kind="agent_turn",
+            agent_type=self.agent_type.value,
+            task_message=req.message,
+        ) as turn_span:
+            self.stats.total += 1
+            intent = req.intent.value if req.intent else "unknown"
+            urgency = req.urgency.name if req.urgency else "UNKNOWN"
+            entities = json.dumps(req.entities or {}, ensure_ascii=False)
+            reason = IntentRecognizer.escalation_reason(req.message, req.history, req.analysis)
+            if reason == "health" or req.intent == IntentCategory.SAFETY:
+                explanation = "这涉及个人术后或严重伤情的具体评估，超出自动健身知识答疑范围。请由具备资质的专业人员评估。"
+            elif reason == "political_endorsement":
+                explanation = "本请求要求以系统或机构名义作政治立场背书，需要人工核验。"
+            elif reason == "political_mobilization":
+                explanation = "本请求借健身服务生成政治动员或对立宣传，需要人工核验。"
+            else:
+                explanation = "用户要求人工核验，或本轮发现已确认的升级条件。"
+            content = (
+                "需人工核验\n\n"
+                f"升级原因：{explanation}\n"
+                f"交接摘要：{req.message[:240]}\n"
+                f"已有信息：{entities}\n"
+                "本系统当前只生成升级原因和交接摘要，尚未接入真实人工队列，也不代表已有真人接手。"
+            )
+            ms = (time.monotonic() - t0) * 1000
+            self.stats.success += 1
+            self.stats.total_ms += ms
+            self.stats.record(True, ms, req.request_id)
+            turn_span.update_attributes({
+                "success": True,
+                "status": "success",
+                "escalate": True,
+                "escalation_reason": reason or intent,
+                "urgency": urgency,
+                "response": content,
+            })
+            return AgentResponse(
+                agent_type=self.agent_type,
+                content=content,
+                success=True,
+                latency_ms=ms,
+                escalate=True,
+                tools_used=[],
+            )
 
 
 class ResponseComposer:
@@ -794,55 +890,99 @@ class ResponseComposer:
         return (await self.compose_result(req, responses)).content
 
     async def compose_result(self, req: Request, responses: List[AgentResponse]) -> AgentCallResult:
-        successful = [response for response in responses if response.success and response.content.strip()]
-        status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
-        if not successful:
-            return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
-        if len(successful) == 1:
-            return AgentCallResult(successful[0].content, status=status)
-        if any(t.get("source") == "local_calculation" for r in successful for t in r.tool_traces):
-            # 已包含确定性计算结果时沿用合并路径，避免汇总模型再次改写数字。
-            return AgentCallResult("\n\n".join(r.content for r in successful), status=status)
+        with start_span(
+            "response_composer",
+            kind="composer",
+            candidate_agents=[r.agent_type.value for r in responses],
+            candidate_count=len(responses),
+        ) as comp_span:
+            successful = [response for response in responses if response.success and response.content.strip()]
+            status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
+            if not successful:
+                comp_span.update_attributes({"mode": "failed", "llm_called": False, "status": "failed"})
+                comp_span.set_error("all_agents_failed")
+                return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
+            if len(successful) == 1:
+                comp_span.update_attributes({
+                    "mode": "single_passthrough",
+                    "llm_called": False,
+                    "status": status,
+                    "output_text": successful[0].content,
+                })
+                return AgentCallResult(successful[0].content, status=status)
+            if any(t.get("source") == "local_calculation" for r in successful for t in r.tool_traces):
+                # 已包含确定性计算结果时沿用合并路径，避免汇总模型再次改写数字。
+                merged_calc = "\n\n".join(r.content for r in successful)
+                comp_span.update_attributes({
+                    "mode": "calculation_passthrough",
+                    "llm_called": False,
+                    "status": status,
+                    "output_text": merged_calc,
+                })
+                return AgentCallResult(merged_calc, status=status)
 
-        evidence = "\n\n".join(
-            f"[{response.agent_type.value} Agent 输出]\n{response.content}"
-            for response in successful
-        )
-        prompt = (
-            "你负责把训练与营养的独立回答整理成一条中文健身知识回复。\n"
-            "要求：以主 Agent 的结论为主，按用户问题优先级组织内容；去掉重复和冲突表述；"
-            "只整理候选回答，不额外编造专业结论或医疗康复方案；资料冲突说明需要核验；"
-            "保留适用限制、真实出处与每部分资料不足或检索故障说明，不把一般知识补充说成知识库支持。只输出给用户看的中文回复，不要提及 Agent。\n\n"
-            f"主 Agent：{successful[0].agent_type.value}\n"
-            f"用户问题：{req.message}\n"
-            f"候选结果：\n{evidence}"
-        )
-        if self._skill_manager is not None:
-            skill = self._skill_manager.prompt_for(req.message, "general")
-            if skill:
-                prompt += f"\n\n[健身知识输出边界]\n{skill}"
-        try:
-            response = await asyncio.wait_for(self._client.messages.create(
-                model=self._model,
-                max_tokens=_env_int("ECHOMIND_COMPOSER_MAX_TOKENS", 1000),
-                temperature=_env_float("ECHOMIND_COMPOSER_TEMPERATURE", 0.1),
-                messages=[{"role": "user", "content": prompt}],
-            ), timeout=max(1, _env_float("ECHOMIND_COMPOSER_TIMEOUT_S", 8)))
-            content = extract_text_content(response.content).strip()
-            if content:
-                if (any("知识库" in r.content and "补充" in r.content for r in successful)
-                        and not BaseAgent._needs_escalation(self, content)
-                        and not ("知识库" in content and "补充" in content)):
-                    content = "部分内容未得到本次知识库资料支持，相应内容属于一般知识补充。\n\n" + content
-                return AgentCallResult(content, status="partial" if getattr(response, "stop_reason", None) == "max_tokens" else status)
-        except Exception as ex:
-            logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
+            evidence = "\n\n".join(
+                f"[{response.agent_type.value} Agent 输出]\n{response.content}"
+                for response in successful
+            )
+            prompt = (
+                "你负责把训练与营养的独立回答整理成一条中文健身知识回复。\n"
+                "要求：以主 Agent 的结论为主，按用户问题优先级组织内容；去掉重复和冲突表述；"
+                "只整理候选回答，不额外编造专业结论或医疗康复方案；资料冲突说明需要核验；"
+                "保留适用限制、真实出处与每部分资料不足或检索故障说明，不把一般知识补充说成知识库支持。只输出给用户看的中文回复，不要提及 Agent。\n\n"
+                f"主 Agent：{successful[0].agent_type.value}\n"
+                f"用户问题：{req.message}\n"
+                f"候选结果：\n{evidence}"
+            )
+            if self._skill_manager is not None:
+                skill = self._skill_manager.prompt_for(req.message, "general")
+                if skill:
+                    prompt += f"\n\n[健身知识输出边界]\n{skill}"
+            comp_span.model = self._model
+            fallback_reason = ""
+            try:
+                response = await asyncio.wait_for(self._client.messages.create(
+                    model=self._model,
+                    max_tokens=_env_int("ECHOMIND_COMPOSER_MAX_TOKENS", 1000),
+                    temperature=_env_float("ECHOMIND_COMPOSER_TEMPERATURE", 0.1),
+                    messages=[{"role": "user", "content": prompt}],
+                ), timeout=max(1, _env_float("ECHOMIND_COMPOSER_TIMEOUT_S", 8)))
+                comp_span.set_usage_from_response(response, model=self._model)
+                content = extract_text_content(response.content).strip()
+                if content:
+                    if (any("知识库" in r.content and "补充" in r.content for r in successful)
+                            and not BaseAgent._needs_escalation(self, content)
+                            and not ("知识库" in content and "补充" in content)):
+                        content = "部分内容未得到本次知识库资料支持，相应内容属于一般知识补充。\n\n" + content
+                    final_status = "partial" if getattr(response, "stop_reason", None) == "max_tokens" else status
+                    comp_span.update_attributes({
+                        "mode": "llm_compose",
+                        "llm_called": True,
+                        "stop_reason": getattr(response, "stop_reason", None),
+                        "status": final_status,
+                        "output_text": content,
+                    })
+                    return AgentCallResult(content, status=final_status)
+                fallback_reason = "composer_empty_output"
+            except Exception as ex:
+                logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
+                fallback_reason = str(ex) or type(ex).__name__
 
-        # 汇总节点不可用时保留主次标签，避免丢失某个专业 Agent 的结论。
-        return AgentCallResult("\n\n".join(
-            f"{response.content}" if index == 0 else f"补充说明：\n{response.content}"
-            for index, response in enumerate(successful)
-        ), status=status)
+            # 汇总节点不可用时保留主次标签，避免丢失某个专业 Agent 的结论。
+            fallback_content = "\n\n".join(
+                f"{response.content}" if index == 0 else f"补充说明：\n{response.content}"
+                for index, response in enumerate(successful)
+            )
+            comp_span.update_attributes({
+                "mode": "deterministic_fallback",
+                "llm_called": True,
+                "fallback": True,
+                "fallback_reason": fallback_reason,
+                "status": status,
+                "output_text": fallback_content,
+            })
+            comp_span.set_error(fallback_reason)
+            return AgentCallResult(fallback_content, status=status)
 
 
 # ── 编排器 ────────────────────────────────────────────────────────────────────
@@ -880,6 +1020,8 @@ class AgentOrchestrator:
         model:    str = "claude-3-5-sonnet-20241022",
         skill_manager: Optional[Any] = None,
         rag_tool_manager: Optional[Any] = None,
+        trace_store: Optional[TraceStore] = None,
+        trace_source: str = "online",
     ):
         kwargs: Dict[str, Any] = {"api_key": api_key}
         if base_url:
@@ -891,6 +1033,8 @@ class AgentOrchestrator:
         self._composer = ResponseComposer(client, model, skill_manager)
         self._shared_tools: Dict[str, AgentToolSpec] = {}
         self._recent_tool_traces = deque(maxlen=_env_int("ECHOMIND_TOOL_TRACE_MAX", 200))
+        self._trace_store = trace_store
+        self._trace_source = trace_source
 
         # Agent 池：每种类型可有多个实例（水平扩展）
         self._pool: Dict[AgentType, List[BaseAgent]] = {
@@ -970,19 +1114,95 @@ class AgentOrchestrator:
         limit = max(1, min(int(limit or 20), len(self._recent_tool_traces)))
         return list(reversed(list(self._recent_tool_traces)[-limit:]))
 
+    def _get_trace_store(self) -> TraceStore:
+        store = getattr(self, "_trace_store", None)
+        return store if store is not None else get_default_trace_store()
+
+    def get_full_trace(self, request_id: str) -> Optional[Dict[str, Any]]:
+        return self._get_trace_store().get(request_id)
+
+    async def get_full_trace_async(self, request_id: str) -> Optional[Dict[str, Any]]:
+        return await self._get_trace_store().get_async(request_id)
+
+    def get_recent_full_traces(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return self._get_trace_store().recent(limit)
+
+    async def get_recent_full_traces_async(self, limit: int = 20) -> List[Dict[str, Any]]:
+        return await self._get_trace_store().recent_async(limit)
+
+    def populate_trace(self, trace: RequestTrace, req: Request, result: OrchestratorResult) -> None:
+        trace.response = result.response
+        trace.intent = result.intent.value if result.intent else None
+        trace.intent_group = req.intent_group
+        trace.primary_agent = result.primary_agent.value if result.primary_agent else result.agent_type.value
+        trace.supporting_agents = [agent.value for agent in result.supporting_agents]
+        trace.agent_types = [agent.value for agent in result.agent_types]
+        trace.tools_used = list(result.tools_used)
+        trace.routing_reason = result.routing_reason
+        trace.routing_confidence = result.routing_confidence
+        trace.escalated = result.escalated
+        trace.status = result.status
+        trace.error_code = result.error_code
+
+    async def finalize_and_store_trace(self, trace: RequestTrace) -> Dict[str, Any]:
+        trace.finalize()
+        return await self._get_trace_store().append_async(trace)
+
     # ── 主入口 ────────────────────────────────────────────────────────────────
 
     async def run(self, req: Request) -> OrchestratorResult:
         """
         处理一次请求的完整流程：
           意图识别 → 路由选 Agent → 执行 → 检查升级 → 返回结果
+
+        若调用方（如 /chat）已在外部开启 trace_context，则直接复用同一根 Trace 并由外部负责
+        收尾落盘；否则由 run() 自行管理 Trace 生命周期，并保证正常/异常/超时路径均完整落盘。
         """
         t0 = time.monotonic()
+        existing_trace = get_current_trace()
+        owns_trace = existing_trace is None
+        if owns_trace:
+            trace = RequestTrace(
+                request_id=req.request_id,
+                user_id=req.user_id,
+                conv_id=req.conv_id,
+                query=req.message,
+                metadata={"source": getattr(self, "_trace_source", "online")},
+            )
+            ctx_mgr = trace_context(trace)
+        else:
+            trace = existing_trace
+            ctx_mgr = nullcontext(trace)
 
-        # 1. 意图识别（如果调用方已识别则跳过）
+        result: Optional[OrchestratorResult] = None
+        with ctx_mgr:
+            try:
+                result = await self._run_pipeline(req, t0)
+                self.populate_trace(trace, req, result)
+                return result
+            except TimeoutError as exc:
+                trace.status = "timeout"
+                trace.error_code = type(exc).__name__
+                raise
+            except asyncio.CancelledError as exc:
+                trace.status = "cancelled"
+                trace.error_code = type(exc).__name__
+                raise
+            except Exception as exc:
+                trace.status = "failed"
+                trace.error_code = type(exc).__name__
+                raise
+            finally:
+                if owns_trace:
+                    saved = await self.finalize_and_store_trace(trace)
+                    if result is not None:
+                        result.trace = saved
+
+    async def _run_pipeline(self, req: Request, t0: float) -> OrchestratorResult:
+        # 1. 意图识别（如果调用方已在同一 Trace 内完成识别则直接沿用）
         if req.intent is None:
             intent_result = await self._intent_recognizer.recognize(req.message, history=req.history)
-            req.intent  = intent_result.intent
+            req.intent = intent_result.intent
             req.intent_group = intent_result.intent_group
             req.urgency = intent_result.urgency
             req.intent_confidence = intent_result.confidence
@@ -1080,8 +1300,15 @@ class AgentOrchestrator:
         t0 = time.monotonic()
         agent_types = decision.agent_types
         dispatch_req = replace(req, calculation_primary=decision.primary_agent)
-        tasks = [self._execute(dispatch_req, at) for at in agent_types]
-        responses = await asyncio.gather(*tasks, return_exceptions=True)
+        with start_span(
+            "parallel_agents",
+            kind="parallel",
+            agents=[at.value for at in agent_types],
+            primary_agent=decision.primary_agent.value,
+            supporting_agents=[a.value for a in decision.supporting_agents],
+        ):
+            tasks = [self._execute(dispatch_req, at) for at in agent_types]
+            responses = await asyncio.gather(*tasks, return_exceptions=True)
 
         valid_responses = [r for r in responses if isinstance(r, AgentResponse)]
         escalated = any(r.escalate for r in valid_responses)
@@ -1165,18 +1392,48 @@ class AgentOrchestrator:
         先处理紧急/转人工，再用领域分数决定主 Agent 和辅助 Agent。
         这样可以表达“主处理 + 辅助诊断”，避免关键词命中后无主次地拼接。
         """
+        with start_span(
+            "routing_decision",
+            kind="routing",
+            intent=req.intent.value if req.intent else None,
+            intent_group=req.intent_group,
+            urgency=req.urgency.name if req.urgency else None,
+        ) as span:
+            decision, domain_scores, degraded_agents = self._compute_route_decision(req)
+            attrs: Dict[str, Any] = {
+                "primary_agent": decision.primary_agent.value,
+                "supporting_agents": [a.value for a in decision.supporting_agents],
+                "multi_agent": decision.multi_agent,
+                "reason": decision.reason,
+                "confidence": decision.confidence,
+            }
+            if domain_scores:
+                attrs["domain_scores"] = {k.value: v for k, v in domain_scores.items()}
+                attrs["degraded_agents"] = sorted(a.value for a in degraded_agents)
+            span.update_attributes(attrs)
+            return decision
+
+    def _compute_route_decision(self, req: Request) -> Tuple[RoutingDecision, Dict[AgentType, float], set]:
         if req.urgency == UrgencyLevel.CRITICAL:
-            return RoutingDecision(
-                primary_agent=AgentType.ESCALATION,
-                reason="紧急度为 CRITICAL，触发升级路由",
-                confidence=1.0,
+            return (
+                RoutingDecision(
+                    primary_agent=AgentType.ESCALATION,
+                    reason="紧急度为 CRITICAL，触发升级路由",
+                    confidence=1.0,
+                ),
+                {},
+                set(),
             )
 
         if req.intent in (IntentCategory.SAFETY, IntentCategory.ESCALATION, IntentCategory.HUMAN_HANDOFF):
-            return RoutingDecision(
-                primary_agent=AgentType.ESCALATION,
-                reason=f"意图为 {req.intent.value if req.intent else 'unknown'}，触发升级路由",
-                confidence=max(req.intent_confidence, 0.8),
+            return (
+                RoutingDecision(
+                    primary_agent=AgentType.ESCALATION,
+                    reason=f"意图为 {req.intent.value if req.intent else 'unknown'}，触发升级路由",
+                    confidence=max(req.intent_confidence, 0.8),
+                ),
+                {},
+                set(),
             )
 
         scores = self._domain_scores(req)
@@ -1189,10 +1446,14 @@ class AgentOrchestrator:
         # 原 _best_agent 的性能/熔断检查与 _execute 的回退机制继续生效。
         available_scores = scores
         if not available_scores:
-            return RoutingDecision(
-                primary_agent=AgentType.GENERAL,
-                reason="无可用专属 Agent，降级到 GeneralAgent",
-                confidence=0.1,
+            return (
+                RoutingDecision(
+                    primary_agent=AgentType.GENERAL,
+                    reason="无可用专属 Agent，降级到 GeneralAgent",
+                    confidence=0.1,
+                ),
+                {},
+                degraded_agents,
             )
 
         ordered = sorted(available_scores.items(), key=lambda item: item[1], reverse=True)
@@ -1209,12 +1470,13 @@ class AgentOrchestrator:
         if degraded_agents:
             degraded_text = ", ".join(sorted(agent.value for agent in degraded_agents))
             reason += f", monitor_fallback=[{degraded_text}]"
-        return RoutingDecision(
+        decision = RoutingDecision(
             primary_agent=primary_agent,
             supporting_agents=supporting_agents,
             reason=reason,
             confidence=round(min(primary_score, 1.0), 3),
         )
+        return decision, available_scores, degraded_agents
 
 
     _TRAINING_TERMS = ("训练安排", "训练类型", "训练计划", "全身", "分化", "动作", "深蹲", "硬拉", "划船",
@@ -1356,7 +1618,15 @@ class AgentOrchestrator:
             fallback = self._best_agent(AgentType.GENERAL)
             if fallback:
                 original = response
-                response = await fallback.handle(scoped_req)
+                with start_span(
+                    f"agent_fallback:{original.agent_type.value}->{fallback.agent_type.value}",
+                    kind="routing",
+                    from_agent=original.agent_type.value,
+                    to_agent=fallback.agent_type.value,
+                    reason=original.error_code or "agent_failed",
+                ) as fb_span:
+                    response = await fallback.handle(scoped_req)
+                    fb_span.set_attribute("fallback_success", response.success)
                 response.tools_used = list(dict.fromkeys(original.tools_used + response.tools_used))
                 response.tool_traces = original.tool_traces + [{
                     "event": "agent_fallback", "from_agent": original.agent_type.value,

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__TITLE__</title>
+<style>
+__STYLES__
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo">EM</div>
+      <div>
+        <h1>__TITLE__</h1>
+        <p>__SUBTITLE__</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="mode-pill" id="modePill">
+        <span class="mode-dot" id="modeDot"></span>
+        <span id="modeText">加载中</span>
+      </span>
+      <select class="select-pill" id="sourceSelect" style="display:none;" onchange="changeSource()" title="切换 Trace 数据来源">
+        <option value="online">线上对话 (/chat)</option>
+        <option value="eval">离线评测 (/eval)</option>
+        <option value="all">全部来源</option>
+      </select>
+      <button class="btn" id="btnRefresh" style="display:none;" onclick="refreshFromApi()">↻ 刷新实时 Trace</button>
+      <button class="btn" onclick="downloadCurrentJson()">⬇ 导出当前 Trace JSON</button>
+    </div>
+  </div>
+</header>
+
+<main class="container">
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <section class="workspace" id="workspace">
+    <aside class="panel sidebar">
+      <div class="panel-head">
+        <span class="panel-title">📋 请求 Trace 列表</span>
+        <span class="pill pill-intent" id="traceCountBadge">0 条</span>
+      </div>
+      <div class="search-box">
+        <input id="searchInput" class="search-input" type="text" placeholder="按提问 / request_id / Agent / 意图筛选..." oninput="renderSidebar()" />
+      </div>
+      <div class="trace-list" id="traceList"></div>
+    </aside>
+
+    <div class="main-stack" id="mainStage"></div>
+  </section>
+
+  <div class="footer-note" id="footerNote"></div>
+</main>
+
+<script>
+const INITIAL_TRACES = __INITIAL_TRACES__;
+const DASHBOARD_META = __DASHBOARD_META__;
+__SCRIPTS__
+</script>
+</body>
+</html>

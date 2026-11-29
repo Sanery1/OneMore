@@ -1,6 +1,8 @@
 # EchoMind 智能客服系统 — Docker Compose 服务编排
 # 三级记忆架构：Redis（工作记忆）+ ChromaDB（情景记忆 + 用户画像）
 
+name: echomind
+
 services:
 
   # ── Redis 缓存（工作记忆）────────────────────────────────────────────────────
@@ -83,10 +85,13 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD:-echomind123}@redis:6379/0
       - CHROMA_PERSIST_DIRECTORY=/app/data/chroma
       - EVAL_BASELINE_PATH=/app/data/eval/baseline.json
+      - ECHOMIND_TRACE_PATH=/app/data/traces/traces.jsonl
+      - ECHOMIND_EVAL_TRACE_PATH=/app/data/traces/eval_traces.jsonl
       - ECHOMIND_SKILLS_DIR=/app/skills
     volumes:
       - ./data/chroma:/app/data/chroma
       - ./data/eval:/app/data/eval
+      - ./data/traces:/app/data/traces
       - ./skills:/app/skills
       - ./config/mcp_servers.json:/app/config/mcp_servers.json:ro
       - ./logs:/app/logs

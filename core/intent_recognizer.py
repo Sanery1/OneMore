@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
+from monitor.tracing import extract_usage_tokens, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -158,6 +159,10 @@ class IntentResult:
     source_scores: Dict[str, float] = field(default_factory=dict)
     embedding_source: str = "local-ngram"
     analysis: Optional[BusinessAnalysis] = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    llm_called: bool = False
+    model: Optional[str] = None
 
 
 # ── Few-shot 模板（同时用于 LLM 示例和 Embedding 匹配）────────────────────────
@@ -233,6 +238,29 @@ class IntentRecognizer:
 
     # ── 公开接口 ──────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _record_intent_span(
+        span: Any,
+        result: IntentResult,
+        *,
+        cache_hit: bool,
+        llm_called: bool,
+        llm_failed: bool = False,
+    ) -> None:
+        span.update_attributes({
+            "cache_hit": cache_hit,
+            "llm_called": llm_called,
+            "llm_failed": llm_failed,
+            "intent": result.intent.value,
+            "intent_group": result.intent_group,
+            "confidence": round(result.confidence, 4),
+            "urgency": result.urgency.name,
+            "source_scores": result.source_scores,
+            "embedding_source": result.embedding_source,
+            "entities": result.entities,
+            "reasoning": result.reasoning,
+        })
+
     async def recognize(
         self,
         message: str,
@@ -243,62 +271,88 @@ class IntentRecognizer:
 
         history 格式：[{"role": "user"/"assistant", "content": "..."}]
         """
-        key = self._cache_key(message, history)
-        if key in self._cache and time.monotonic() < self._cache_expiries.get(key, 0):
-            self.cache_hits += 1
-            return self._cache[key]
-        self.cache_misses += 1
+        with start_span(
+            "intent_recognition",
+            kind="intent",
+            message=message,
+            history_turns=len(history or []),
+        ) as span:
+            key = self._cache_key(message, history)
+            if key in self._cache and time.monotonic() < self._cache_expiries.get(key, 0):
+                self.cache_hits += 1
+                cached = self._cache[key]
+                self._record_intent_span(span, cached, cache_hit=True, llm_called=False)
+                return cached
+            self.cache_misses += 1
 
-        t0 = time.monotonic()
+            t0 = time.monotonic()
 
-        # LLM 和 Embedding 并行（Embedding 不可用时跳过）
-        llm_task = asyncio.create_task(self._llm_recognize(message, history))
-        emb_task = asyncio.create_task(self._embedding_recognize(message)) if self._embedding_enabled else None
-        pat      = self._pattern_recognize(message)
+            # LLM 和 Embedding 并行（Embedding 不可用时跳过）
+            llm_task = asyncio.create_task(self._llm_recognize(message, history))
+            emb_task = asyncio.create_task(self._embedding_recognize(message)) if self._embedding_enabled else None
+            pat      = self._pattern_recognize(message)
 
-        if emb_task:
-            llm, emb = await asyncio.gather(llm_task, emb_task)
-        else:
-            llm = await llm_task
-            emb = {"intent": IntentCategory.OTHER, "confidence": 0.0}
+            if emb_task:
+                llm, emb = await asyncio.gather(llm_task, emb_task)
+            else:
+                llm = await llm_task
+                emb = {"intent": IntentCategory.OTHER, "confidence": 0.0}
 
-        intent, confidence, source_scores = self._vote(llm, emb, pat)
-        analysis = llm.get("analysis")
-        if analysis is not None:
-            reconciled = analysis.reconcile_intent(intent)
-            if reconciled != intent:
-                source_scores["business_scope"] = 1.0
-                intent = reconciled
-        boundary = self.escalation_reason(message, history, analysis)
-        if boundary:
-            intent = (IntentCategory.SAFETY if boundary == "health" else
-                      IntentCategory.HUMAN_HANDOFF if boundary == "human_handoff" else IntentCategory.ESCALATION)
-            confidence = max(confidence, 0.95)
-            source_scores["business_boundary"] = 1.0
-        entities = analysis.entities if analysis is not None else self._extract_entities(message)
-        urgency  = self._urgency(message, intent)
+            intent, confidence, source_scores = self._vote(llm, emb, pat)
+            analysis = llm.get("analysis")
+            if analysis is not None:
+                reconciled = analysis.reconcile_intent(intent)
+                if reconciled != intent:
+                    source_scores["business_scope"] = 1.0
+                    intent = reconciled
+            boundary = self.escalation_reason(message, history, analysis)
+            if boundary:
+                intent = (IntentCategory.SAFETY if boundary == "health" else
+                          IntentCategory.HUMAN_HANDOFF if boundary == "human_handoff" else IntentCategory.ESCALATION)
+                confidence = max(confidence, 0.95)
+                source_scores["business_boundary"] = 1.0
+            entities = analysis.entities if analysis is not None else self._extract_entities(message)
+            urgency  = self._urgency(message, intent)
 
-        result = IntentResult(
-            intent=intent,
-            confidence=confidence,
-            urgency=urgency,
-            intent_group=self._intent_group(intent),
-            entities=entities,
-            reasoning=llm.get("reasoning", ""),
-            latency_ms=(time.monotonic() - t0) * 1000,
-            source_scores=source_scores,
-            embedding_source=emb.get("source", "local-ngram"),
-            analysis=analysis,
-        )
+            llm_in = int(llm.get("_input_tokens", 0) or 0)
+            llm_out = int(llm.get("_output_tokens", 0) or 0)
+            llm_called = bool(llm.get("_llm_called", True))
+            model_name = getattr(self, "model", None)
 
-        # LRU 缓存
-        if len(self._cache) >= 1000:
-            for k in list(self._cache)[:500]:
-                del self._cache[k]
-                self._cache_expiries.pop(k, None)
-        self._cache[key] = result
-        self._cache_expiries[key] = time.monotonic() + (60 if result.embedding_source == "local-ngram" and self._embedding.enabled else 300)
-        return result
+            result = IntentResult(
+                intent=intent,
+                confidence=confidence,
+                urgency=urgency,
+                intent_group=self._intent_group(intent),
+                entities=entities,
+                reasoning=llm.get("reasoning", ""),
+                latency_ms=(time.monotonic() - t0) * 1000,
+                source_scores=source_scores,
+                embedding_source=emb.get("source", "local-ngram"),
+                analysis=analysis,
+                input_tokens=llm_in,
+                output_tokens=llm_out,
+                llm_called=llm_called,
+                model=model_name,
+            )
+
+            span.set_tokens(llm_in, llm_out, model=model_name)
+            self._record_intent_span(
+                span,
+                result,
+                cache_hit=False,
+                llm_called=llm_called,
+                llm_failed=bool(llm.get("failed", False)),
+            )
+
+            # LRU 缓存
+            if len(self._cache) >= 1000:
+                for k in list(self._cache)[:500]:
+                    del self._cache[k]
+                    self._cache_expiries.pop(k, None)
+            self._cache[key] = result
+            self._cache_expiries[key] = time.monotonic() + (60 if result.embedding_source == "local-ngram" and self._embedding.enabled else 300)
+            return result
 
     def learn(self, message: str, correct: IntentCategory) -> None:
         """在线学习：将纠正样本加入模板，清除对应 Embedding 缓存。"""
@@ -386,6 +440,7 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
 可选意图: {", ".join(c.value for c in IntentCategory)}"""
         prompt = self._clean_text(prompt)
 
+        in_tok, out_tok = 0, 0
         try:
             resp = await asyncio.wait_for(self.client.messages.create(
                 model=self.model,
@@ -394,6 +449,7 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
                 extra_body={"thinking": {"type": "disabled"}},
                 messages=[{"role": "user", "content": prompt}],
             ), timeout=max(0.1, float(os.getenv("ECHOMIND_INTENT_TIMEOUT_S", "8"))))
+            in_tok, out_tok = extract_usage_tokens(resp)
             raw = extract_text_content(resp.content)
             s, e = raw.find("{"), raw.rfind("}") + 1
             data = json.loads(raw[s:e])
@@ -410,10 +466,21 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
                     data["analysis"] = BusinessAnalysis.from_dict(analysis, message)
                 except ValueError as ex:
                     logger.warning("业务分析无效，沿用本地业务判断: %s", ex)
+            data["_input_tokens"] = in_tok
+            data["_output_tokens"] = out_tok
+            data["_llm_called"] = True
             return data
         except Exception as ex:
             logger.warning(f"LLM 识别失败: {ex}")
-            return {"intent": IntentCategory.OTHER, "confidence": 0.0, "reasoning": "LLM 失败", "failed": True}
+            return {
+                "intent": IntentCategory.OTHER,
+                "confidence": 0.0,
+                "reasoning": "LLM 失败",
+                "failed": True,
+                "_input_tokens": in_tok,
+                "_output_tokens": out_tok,
+                "_llm_called": True,
+            }
 
     async def _embedding_recognize(self, message: str) -> Dict[str, Any]:
         """策略 2：Embedding 向量相似度匹配。"""

@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 
 _ROOT = str(pathlib.Path(__file__).parent.parent.resolve())
@@ -23,6 +23,7 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Query, Request as HTTPRequest
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
@@ -106,12 +107,16 @@ async def lifespan(app: FastAPI):
     )
     _skill_manager.load()
 
-    # Agent 编排器
+    from monitor.tracing import TraceStore, default_trace_path
+
+    # Agent 编排器（线上独立落盘 traces.jsonl）
     _orchestrator = AgentOrchestrator(
         api_key=cfg["api_key"],
         base_url=cfg.get("base_url"),
         model=cfg["model"],
         skill_manager=_skill_manager,
+        trace_store=TraceStore(path=default_trace_path("online")),
+        trace_source="online",
     )
 
     # 记忆管理器（Redis 工作记忆 + ChromaDB 情景记忆/用户画像）
@@ -185,10 +190,16 @@ async def lifespan(app: FastAPI):
     )
     await _monitor.start()
 
-    # 评测与线上使用独立路由状态、工具缓存和熔断器。
+    # 评测与线上使用独立路由状态、工具缓存、熔断器和 Trace 落盘文件（eval_traces.jsonl）。
     _eval_tool_manager = _tool_manager.fork()
-    _eval_orchestrator = AgentOrchestrator(api_key=cfg["api_key"], base_url=cfg.get("base_url"),
-        model=cfg["model"], skill_manager=_skill_manager)
+    _eval_orchestrator = AgentOrchestrator(
+        api_key=cfg["api_key"],
+        base_url=cfg.get("base_url"),
+        model=cfg["model"],
+        skill_manager=_skill_manager,
+        trace_store=TraceStore(path=default_trace_path("eval")),
+        trace_source="eval",
+    )
     _refresh_agent_tools()
     _evaluator = EndToEndEvaluator(
         orchestrator=_eval_orchestrator,
@@ -400,36 +411,59 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
                 for m in mem_ctx.recent_messages[-5:]
             ] if mem_ctx.recent_messages else None
 
-            intent_result = await _orchestrator.recognize_intent(req.message, history=history)
-            full_context = mem_ctx.to_prompt_text()
+            from monitor.tracing import RequestTrace, trace_context
 
-            orch_req = OrcReq(
-                message=req.message,
+            request_trace = RequestTrace(
                 user_id=req.user_id,
                 conv_id=conv_id,
-                context=full_context,
-                history=history,
-                entities=intent_result.entities,
-                intent=intent_result.intent,
-                intent_group=intent_result.intent_group,
-                urgency=intent_result.urgency,
-                intent_confidence=intent_result.confidence,
-                conversation_state=getattr(mem_ctx, "state", {}),
-                analysis=getattr(intent_result, "analysis", None),
+                query=req.message,
+                metadata={"source": "online"},
             )
+            with trace_context(request_trace):
+                try:
+                    intent_result = await _orchestrator.recognize_intent(req.message, history=history)
+                    full_context = mem_ctx.to_prompt_text()
 
-            async def before_unsafe_tool(name):
-                # 在产生副作用之前持久化；超时/崩溃后同一 ID 不会重放未知结果。
-                marker = ChatResponse(conv_id=conv_id, request_id=orch_req.request_id,
-                    response="该请求涉及可能修改数据的工具，请先核验执行结果再发起新的请求。",
-                    intent=intent_result.intent.value, agent_type="unknown", escalated=False,
-                    latency_ms=(time.monotonic() - started) * 1000,
-                    status="failed", retryable=False, error_code="tool_outcome_unknown")
-                await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, marker.model_dump())
-            orch_req.before_unsafe_tool = before_unsafe_tool
+                    orch_req = OrcReq(
+                        message=req.message,
+                        user_id=req.user_id,
+                        conv_id=conv_id,
+                        context=full_context,
+                        history=history,
+                        entities=intent_result.entities,
+                        intent=intent_result.intent,
+                        intent_group=intent_result.intent_group,
+                        urgency=intent_result.urgency,
+                        intent_confidence=intent_result.confidence,
+                        request_id=request_trace.request_id,
+                        conversation_state=getattr(mem_ctx, "state", {}),
+                        analysis=getattr(intent_result, "analysis", None),
+                    )
 
-            # 3. 执行
-            result = await _orchestrator.run(orch_req)
+                    async def before_unsafe_tool(name):
+                        # 在产生副作用之前持久化；超时/崩溃后同一 ID 不会重放未知结果。
+                        marker = ChatResponse(conv_id=conv_id, request_id=orch_req.request_id,
+                            response="该请求涉及可能修改数据的工具，请先核验执行结果再发起新的请求。",
+                            intent=intent_result.intent.value, agent_type="unknown", escalated=False,
+                            latency_ms=(time.monotonic() - started) * 1000,
+                            status="failed", retryable=False, error_code="tool_outcome_unknown")
+                        await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, marker.model_dump())
+                    orch_req.before_unsafe_tool = before_unsafe_tool
+
+                    # 3. 执行
+                    result = await _orchestrator.run(orch_req)
+                except asyncio.CancelledError:
+                    if request_trace.status in {"success", "cancelled"}:
+                        request_trace.status = "timeout"
+                        request_trace.error_code = "TimeoutError"
+                    raise
+                except Exception as exc:
+                    request_trace.status = "failed"
+                    request_trace.error_code = type(exc).__name__
+                    raise
+                finally:
+                    if hasattr(_orchestrator, "finalize_and_store_trace"):
+                        await _orchestrator.finalize_and_store_trace(request_trace)
 
             response = ChatResponse(
                 conv_id=conv_id,
@@ -494,6 +528,107 @@ async def list_recent_tool_traces(limit: int = 20):
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
     return RecentToolTracesResponse(items=await _memory.recent_traces(limit) if _memory else _orchestrator.get_recent_tool_traces(limit=limit))
+
+
+async def _orch_get_trace(orch: Any, request_id: str) -> Optional[Dict[str, Any]]:
+    if orch is None:
+        return None
+    if hasattr(orch, "get_full_trace_async"):
+        return await orch.get_full_trace_async(request_id)
+    if hasattr(orch, "get_full_trace"):
+        return orch.get_full_trace(request_id)
+    return None
+
+
+async def _orch_recent_traces(orch: Any, limit: int) -> List[Dict[str, Any]]:
+    if orch is None:
+        return []
+    if hasattr(orch, "get_recent_full_traces_async"):
+        return await orch.get_recent_full_traces_async(limit)
+    if hasattr(orch, "get_recent_full_traces"):
+        return orch.get_recent_full_traces(limit)
+    return []
+
+
+async def _query_observability_traces(
+    source: Literal["online", "eval", "all"],
+    *,
+    request_id: Optional[str] = None,
+    limit: int = 20,
+) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    if _orchestrator is None:
+        raise HTTPException(503, "服务未就绪")
+
+    targets = (
+        [_orchestrator]
+        if source == "online"
+        else [_eval_orchestrator]
+        if source == "eval"
+        else [_orchestrator, _eval_orchestrator]
+    )
+    if request_id:
+        for orch in targets:
+            found = await _orch_get_trace(orch, request_id)
+            if found is not None:
+                return found, [found]
+        return None, []
+
+    merged: List[Dict[str, Any]] = []
+    seen = set()
+    for orch in targets:
+        for item in await _orch_recent_traces(orch, limit):
+            rid = item.get("request_id") or item.get("trace_id")
+            if rid and rid in seen:
+                continue
+            if rid:
+                seen.add(rid)
+            merged.append(item)
+    if source == "all":
+        merged.sort(key=lambda r: r.get("started_at") or "", reverse=True)
+    return None, merged[:limit]
+
+
+@app.get("/trace/full", tags=["Observability"])
+async def get_full_traces(
+    request_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=200),
+    source: Literal["online", "eval", "all"] = Query(default="online"),
+    include_tree: bool = Query(default=False),
+):
+    """查看完整嵌套 Trace JSON（默认仅返回平铺 spans + documents 文档池，按需附带 span_tree）。"""
+    from monitor.tracing import attach_span_tree
+
+    single, items = await _query_observability_traces(source, request_id=request_id, limit=limit)
+    if request_id:
+        payload = attach_span_tree(single) if (single is not None and include_tree) else (single or {})
+        return {
+            "request_id": request_id,
+            "source": source,
+            "found": single is not None,
+            "trace": payload,
+        }
+    out_items = [attach_span_tree(item) for item in items] if include_tree else items
+    return {"source": source, "count": len(out_items), "items": out_items}
+
+
+@app.get("/dashboard", response_class=HTMLResponse, tags=["Observability"])
+async def observability_dashboard(
+    request_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    source: Literal["online", "eval", "all"] = Query(default="online"),
+):
+    """在线白皮书风 Trace 瀑布流可视化观测大屏（支持线上 / 评测切换）。"""
+    from evaluation.dashboard import render_dashboard_html
+
+    _, traces = await _query_observability_traces(source, request_id=request_id, limit=limit)
+    html = render_dashboard_html(
+        traces,
+        title="EchoMind · 可观测性 Trace 瀑布流大屏",
+        mode="online",
+        api_endpoint="/trace/full",
+        source=source,
+    )
+    return HTMLResponse(content=html)
 
 
 @app.get("/metrics")
@@ -779,11 +914,15 @@ async def _cli():
         max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
     )
     skill_manager.load()
+    from monitor.tracing import TraceStore, default_trace_path
+
     orch = AgentOrchestrator(
         api_key=cfg["api_key"],
         base_url=cfg.get("base_url"),
         model=cfg["model"],
         skill_manager=skill_manager,
+        trace_store=TraceStore(path=default_trace_path("online")),
+        trace_source="cli",
     )
     mem  = MemoryManager(
         redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
