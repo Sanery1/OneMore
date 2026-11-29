@@ -43,7 +43,7 @@ def parse_llm_memory_candidates(
     容错逐条解析意图模型输出的 memory_candidates。
     单条格式异常只丢弃该条，绝不拖崩主意图或同句其他合法候选。
     """
-    if not isinstance(raw_items, list):
+    if not isinstance(raw_items, (list, tuple)):
         return [], []
     parsed: List[MemoryCandidate] = []
     rejected: List[Dict[str, Any]] = []

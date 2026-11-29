@@ -776,6 +776,8 @@ async def test_api_trace_full_dashboard_and_online_eval_isolation(tmp_path, monk
 
 @pytest.mark.asyncio
 async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path, monkeypatch):
+    import sys
+    import types
     import fakeredis.aioredis
     import httpx
     import api.main as api
@@ -790,6 +792,10 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
     )
     from core.concurrency import KeyedLocks
     from core.intent_recognizer import IntentRecognizer
+    try:
+        import chromadb  # noqa: F401
+    except ModuleNotFoundError:
+        monkeypatch.setitem(sys.modules, "chromadb", types.ModuleType("chromadb"))
     from memory.conversation_memory import MemoryManager
 
     monkeypatch.setenv("ECHOMIND_ENV", "development")
@@ -891,3 +897,374 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
             assert any(s["kind"] == "llm_call" for s in timeout_trace["spans"])
     finally:
         await memory._redis.aclose()
+
+
+@pytest.mark.asyncio
+async def test_chat_v2_records_full_nested_trace_and_renders_dashboard(tmp_path, monkeypatch):
+    import fakeredis.aioredis
+    import httpx
+    import api.main as api
+    from agents.agent_orchestrator import (
+        AgentOrchestrator,
+        AgentType,
+        BaseAgent,
+        EscalationAgent,
+        GeneralAgent,
+        NutritionAgent,
+        ResponseComposer,
+        TrainingAgent,
+    )
+    from agents.tools import build_fitness_tools
+    from core.intent_recognizer import IntentRecognizer
+    from memory.consolidation import MemoryConsolidator
+    from memory.service import MemoryService
+    from memory.stores.in_memory import InMemoryMemoryStore
+    from memory.stores.redis_cache import RedisSessionCacheStore
+    from tooling.tool_manager import MCPToolManager
+
+    monkeypatch.setenv("ECHOMIND_ENV", "development")
+    monkeypatch.delenv("ECHOMIND_API_TOKENS", raising=False)
+    monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: False)
+
+    store = InMemoryMemoryStore()
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    cache = RedisSessionCacheStore(client=fake_redis)
+    svc = MemoryService(store=store, cache=cache, consolidator=MemoryConsolidator(client=None, embedder=None))
+
+    online_store = TraceStore(path=tmp_path / "v2_chat_traces.jsonl")
+    agent_calls = 0
+
+    async def mock_agent_create(**kwargs):
+        nonlocal agent_calls
+        agent_calls += 1
+        if agent_calls == 1:
+            return _tool_use_resp(
+                "tool_bmi_1",
+                "calculate_bmi",
+                {"weight_kg": 70, "height_cm": 175, "task_id": "calc_1"},
+                in_tok=220,
+                out_tok=55,
+            )
+        if agent_calls == 2:
+            return _text_resp("你的 BMI 约 22.86，处于正常范围。", in_tok=310, out_tok=65)
+        return _text_resp("膝盖扭伤后深蹲应控制幅度并避免疼痛角度。", in_tok=240, out_tok=50)
+
+    agent_client = SimpleNamespace(messages=SimpleNamespace(create=mock_agent_create))
+
+    rec = IntentRecognizer.__new__(IntentRecognizer)
+    rec.model = "intent-model"
+    rec.threshold = 0.5
+    rec._embedding_enabled = False
+    rec._embedding = SimpleNamespace(enabled=False)
+    rec._cache = {}
+    rec._cache_expiries = {}
+    rec.cache_hits = 0
+    rec.cache_misses = 0
+
+    async def mock_intent_create(**kwargs):
+        prompt_text = kwargs["messages"][0]["content"]
+        if '用户消息: "我身高175cm，体重70kg，帮我算一下BMI"' in prompt_text:
+            payload = {
+                "intent": "fitness_general",
+                "confidence": 0.94,
+                "reasoning": "BMI 计算请求",
+                "analysis": {
+                    "questions": [
+                        {
+                            "text": "帮我算一下BMI",
+                            "topic": "general",
+                            "needs_clarification": False,
+                            "health_assessment": False,
+                            "kind": "calculation",
+                            "calculation_tool": "calculate_bmi",
+                        }
+                    ],
+                    "entities": {
+                        "goal": [],
+                        "exercise_name": [],
+                        "equipment": [],
+                        "experience": [],
+                        "food_name": [],
+                        "supplement_name": [],
+                    },
+                    "subject_hint": "self",
+                    "memory_candidates": [],
+                },
+            }
+            return _text_resp(json.dumps(payload, ensure_ascii=False), in_tok=150, out_tok=45)
+        payload = {
+            "intent": "training",
+            "confidence": 0.92,
+            "reasoning": "训练伤情注意咨询",
+            "analysis": {
+                "questions": [
+                    {
+                        "text": "深蹲要注意什么？",
+                        "topic": "training",
+                        "needs_clarification": False,
+                        "health_assessment": False,
+                        "kind": "knowledge",
+                        "calculation_tool": None,
+                    }
+                ],
+                "entities": {
+                    "goal": [],
+                    "exercise_name": ["深蹲"],
+                    "equipment": [],
+                    "experience": [],
+                    "food_name": [],
+                    "supplement_name": [],
+                },
+                "subject_hint": "self",
+                "memory_candidates": [
+                    {
+                        "field": "safety_flag",
+                        "value": "膝盖扭伤",
+                        "stance": "reported",
+                        "evidence": "我膝盖之前扭伤过",
+                    }
+                ],
+            },
+        }
+        return _text_resp(json.dumps(payload, ensure_ascii=False), in_tok=170, out_tok=48)
+
+    rec.client = SimpleNamespace(messages=SimpleNamespace(create=mock_intent_create))
+
+    orch = AgentOrchestrator.__new__(AgentOrchestrator)
+    orch._intent_recognizer = rec
+    orch._pool = {
+        AgentType.GENERAL: [GeneralAgent(agent_client, "chat-model")],
+        AgentType.TRAINING: [TrainingAgent(agent_client, "chat-model")],
+        AgentType.NUTRITION: [NutritionAgent(agent_client, "chat-model")],
+        AgentType.ESCALATION: [EscalationAgent(agent_client, "chat-model")],
+    }
+    orch._composer = ResponseComposer(agent_client, "chat-model")
+    orch._recent_tool_traces = deque(maxlen=50)
+    orch._trace_store = online_store
+    orch._trace_source = "online"
+    manager = MCPToolManager(api_key="test")
+    orch.set_shared_tools(build_fitness_tools(manager))
+
+    monkeypatch.setattr(api, "_memory_v2", svc)
+    monkeypatch.setattr(api, "_memory", None)
+    monkeypatch.setattr(api, "_orchestrator", orch)
+    monkeypatch.setattr(api, "_eval_orchestrator", None)
+    monkeypatch.setattr(api, "_profile_updater", None)
+    monkeypatch.setattr(api, "_monitor", None)
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
+            # Turn 1: 走 _chat_v2 + 本地工具计算，验证完整嵌套 Trace 与 Dashboard 渲染
+            r1 = await http.post(
+                "/chat",
+                json={
+                    "message": "我身高175cm，体重70kg，帮我算一下BMI",
+                    "user_id": "u-v2-trace",
+                    "conv_id": "c-v2-1",
+                    "client_request_id": "cid-v2-1",
+                },
+            )
+            assert r1.status_code == 200
+            body1 = r1.json()
+            rid1 = body1["request_id"]
+            assert rid1 and rid1 != "cid-v2-1"
+            assert "calculate_bmi" in body1["tools_used"]
+
+            r_full = await http.get(f"/trace/full?request_id={rid1}&include_tree=true")
+            assert r_full.status_code == 200
+            full_data = r_full.json()
+            assert full_data["found"] is True
+            trace1 = full_data["trace"]
+            assert trace1["metadata"]["memory_version"] == "v2"
+            assert trace1["metadata"]["source"] == "online"
+            assert trace1["status"] == "success"
+            assert trace1["span_tree"]
+
+            span_names1 = [s["name"] for s in trace1["spans"]]
+            assert "memory_v2:prepare" in span_names1
+            assert "intent_recognition" in span_names1
+            assert "memory_v2:route" in span_names1
+            assert "routing_decision" in span_names1
+            assert "memory_v2:commit" in span_names1
+            assert any(s["kind"] == "agent_turn" for s in trace1["spans"])
+            assert any(s["kind"] == "tool_call" and s["name"] == "tool:calculate_bmi" for s in trace1["spans"])
+
+            prep_sp1 = next(s for s in trace1["spans"] if s["name"] == "memory_v2:prepare")
+            route_sp1 = next(s for s in trace1["spans"] if s["name"] == "memory_v2:route")
+            assert prep_sp1["attributes"]["recent_turns"] == 0
+            assert route_sp1["attributes"]["degraded"] is False
+            assert "safety_flag_count" in route_sp1["attributes"]
+            assert "has_active_task" in route_sp1["attributes"]
+
+            assert trace1["llm_call_count"] == 3
+            assert trace1["total_input_tokens"] == 150 + 220 + 310
+            assert trace1["total_output_tokens"] == 45 + 55 + 65
+
+            # 工具与记忆诊断接口也按同一 request_id 可查
+            r_tool = await http.get(f"/trace/tool/{rid1}")
+            assert r_tool.status_code == 200
+            assert r_tool.json()["found"] is True
+            assert r_tool.json()["trace"]["memory"]["degraded"] is False
+
+            # Dashboard 渲染包含该 request_id 与 memory_v2 阶段
+            r_dash = await http.get(f"/dashboard?request_id={rid1}")
+            assert r_dash.status_code == 200
+            assert "text/html" in r_dash.headers["content-type"]
+            assert rid1 in r_dash.text
+            assert "memory_v2:prepare" in r_dash.text
+            assert "memory_v2:commit" in r_dash.text
+
+            # Turn 2: 验证多轮上下文递增及 safety_flag_count 记录
+            r2 = await http.post(
+                "/chat",
+                json={
+                    "message": "我膝盖之前扭伤过，深蹲要注意什么？",
+                    "user_id": "u-v2-trace",
+                    "conv_id": "c-v2-1",
+                    "client_request_id": "cid-v2-2",
+                },
+            )
+            assert r2.status_code == 200
+            rid2 = r2.json()["request_id"]
+            r_full2 = await http.get(f"/trace/full?request_id={rid2}")
+            assert r_full2.status_code == 200 and r_full2.json()["found"] is True
+            trace2 = r_full2.json()["trace"]
+            prep_sp2 = next(s for s in trace2["spans"] if s["name"] == "memory_v2:prepare")
+            route_sp2 = next(s for s in trace2["spans"] if s["name"] == "memory_v2:route")
+            assert prep_sp2["attributes"]["recent_turns"] == 1
+            assert route_sp2["attributes"]["safety_flag_count"] >= 1
+
+            disk_traces = TraceStore.load_from_jsonl(tmp_path / "v2_chat_traces.jsonl")
+            assert [t["request_id"] for t in disk_traces] == [rid1, rid2]
+    finally:
+        await svc.close()
+
+
+@pytest.mark.asyncio
+async def test_chat_v2_degraded_conservative_trace_matches_response_request_id(tmp_path, monkeypatch):
+    import fakeredis.aioredis
+    import httpx
+    import api.main as api
+    from agents.agent_orchestrator import (
+        AgentOrchestrator,
+        AgentType,
+        BaseAgent,
+        EscalationAgent,
+        GeneralAgent,
+        NutritionAgent,
+        ResponseComposer,
+        TrainingAgent,
+    )
+    from core.intent_recognizer import IntentRecognizer
+    from memory.consolidation import MemoryConsolidator
+    from memory.service import MemoryService
+    from memory.stores.in_memory import InMemoryMemoryStore
+    from memory.stores.redis_cache import RedisSessionCacheStore
+
+    monkeypatch.setenv("ECHOMIND_ENV", "development")
+    monkeypatch.delenv("ECHOMIND_API_TOKENS", raising=False)
+    monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: False)
+
+    store = InMemoryMemoryStore()
+    monkeypatch.setattr(store, "get_conversation_meta", AsyncMock(side_effect=RuntimeError("pg unavailable")))
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    cache = RedisSessionCacheStore(client=fake_redis)
+    svc = MemoryService(store=store, cache=cache, consolidator=MemoryConsolidator(client=None, embedder=None))
+
+    online_store = TraceStore(path=tmp_path / "v2_degraded_traces.jsonl")
+    agent_client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(return_value=_text_resp("unused"))))
+
+    rec = IntentRecognizer.__new__(IntentRecognizer)
+    rec.model = "intent-model"
+    rec.threshold = 0.5
+    rec._embedding_enabled = False
+    rec._embedding = SimpleNamespace(enabled=False)
+    rec._cache = {}
+    rec._cache_expiries = {}
+    rec.cache_hits = 0
+    rec.cache_misses = 0
+    rec.client = SimpleNamespace(
+        messages=SimpleNamespace(
+            create=AsyncMock(
+                return_value=_text_resp(
+                    json.dumps({"intent": "training", "confidence": 0.91, "reasoning": "个人负重评估"}, ensure_ascii=False),
+                    in_tok=140,
+                    out_tok=30,
+                )
+            )
+        )
+    )
+
+    orch = AgentOrchestrator.__new__(AgentOrchestrator)
+    orch._intent_recognizer = rec
+    orch._pool = {
+        AgentType.GENERAL: [GeneralAgent(agent_client, "chat-model")],
+        AgentType.TRAINING: [TrainingAgent(agent_client, "chat-model")],
+        AgentType.NUTRITION: [NutritionAgent(agent_client, "chat-model")],
+        AgentType.ESCALATION: [EscalationAgent(agent_client, "chat-model")],
+    }
+    orch._composer = ResponseComposer(agent_client, "chat-model")
+    orch._recent_tool_traces = deque(maxlen=50)
+    orch._trace_store = online_store
+    orch._trace_source = "online"
+
+    monkeypatch.setattr(api, "_memory_v2", svc)
+    monkeypatch.setattr(api, "_memory", None)
+    monkeypatch.setattr(api, "_orchestrator", orch)
+    monkeypatch.setattr(api, "_eval_orchestrator", None)
+    monkeypatch.setattr(api, "_profile_updater", None)
+    monkeypatch.setattr(api, "_monitor", None)
+
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
+            r = await http.post(
+                "/chat",
+                json={
+                    "message": "我现在深蹲能加到100kg吗？",
+                    "user_id": "u-v2-deg",
+                    "conv_id": "c-v2-deg",
+                    "client_request_id": "cid-deg-1",
+                },
+            )
+            assert r.status_code == 200
+            assert r.headers.get("x-memory-degraded") == "true"
+            body = r.json()
+            rid = body["request_id"]
+            assert rid and rid != "cid-deg-1"
+            assert body["status"] == "partial"
+            assert body["error_code"] == "memory_degraded"
+            assert body["escalated"] is True
+            assert body["agent_type"] == "escalation"
+
+            # 用响应返回的 request_id 必须直接命中 /trace/full
+            r_full = await http.get(f"/trace/full?request_id={rid}&include_tree=true")
+            assert r_full.status_code == 200
+            full_data = r_full.json()
+            assert full_data["found"] is True
+            trace = full_data["trace"]
+            assert trace["request_id"] == rid
+            assert trace["metadata"]["memory_version"] == "v2"
+            assert trace["status"] == "partial"
+            assert trace["error_code"] == "memory_degraded"
+            assert trace["escalated"] is True
+            assert trace["routing_reason"] == "memory_degraded_conservative"
+            span_names = [s["name"] for s in trace["spans"]]
+            assert "memory_v2:prepare" in span_names
+            assert "intent_recognition" in span_names
+            assert "memory_v2:route" in span_names
+            assert "memory_v2:commit" in span_names
+            route_sp = next(s for s in trace["spans"] if s["name"] == "memory_v2:route")
+            assert route_sp["attributes"]["degraded"] is True
+
+            # 工具/记忆诊断接口与 Dashboard 均按该 request_id 可查
+            r_tool = await http.get(f"/trace/tool/{rid}")
+            assert r_tool.status_code == 200
+            assert r_tool.json()["found"] is True
+            assert r_tool.json()["trace"]["memory"]["degraded"] is True
+
+            r_dash = await http.get(f"/dashboard?request_id={rid}")
+            assert r_dash.status_code == 200
+            assert rid in r_dash.text
+            assert "memory_degraded" in r_dash.text
+    finally:
+        await svc.close()

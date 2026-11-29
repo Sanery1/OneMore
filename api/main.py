@@ -660,7 +660,7 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
                             )
                             degraded_resp = ChatResponse(
                                 conv_id=conv_id,
-                                request_id=client_id,
+                                request_id=request_trace.request_id,
                                 response=conservative_text,
                                 intent=intent_result.intent.value,
                                 intent_group=intent_result.intent_group,
@@ -691,12 +691,13 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
                             request_trace.escalated = degraded_resp.escalated
                             request_trace.status = "partial"
                             request_trace.error_code = "memory_degraded"
-                            await _memory_v2.commit_turn(
-                                bundle=bundle,
-                                request_id=client_id,
-                                message=req.message,
-                                response=degraded_resp.model_dump(),
-                            )
+                            with start_span("memory_v2:commit", kind="internal"):
+                                await _memory_v2.commit_turn(
+                                    bundle=bundle,
+                                    request_id=client_id,
+                                    message=req.message,
+                                    response=degraded_resp.model_dump(),
+                                )
                             from fastapi.responses import JSONResponse
                             return JSONResponse(
                                 degraded_resp.model_dump(),
