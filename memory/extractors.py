@@ -14,6 +14,13 @@ _HEIGHT_BARE_RE = re.compile(r"身高\s*[:：是]?\s*(\d{3}(?:\.\d+)?)(?!\s*(?:k
 _WEIGHT_KG_RE = re.compile(r"(?:体重\s*[:：是]?\s*)?(\d{2,3}(?:\.\d+)?)\s*(?:kg|公斤|千克)", re.I)
 _WEIGHT_JIN_RE = re.compile(r"(?:体重\s*[:：是]?\s*)?(\d{2,3}(?:\.\d+)?)\s*斤")
 _WEIGHT_BARE_RE = re.compile(r"体重\s*[:：是]?\s*(\d{2,3}(?:\.\d+)?)(?!\s*(?:cm|厘米|斤|岁))")
+_NON_BODY_WEIGHT_PREFIX_RE = re.compile(
+    r"(?:深蹲|硬拉|卧推|推举|划船|弯举|腿举|负重|杠铃|哑铃|壶铃|配重|加重|加到|上到|冲到|拉到|推到|蹲到|"
+    r"举到|重量|容量|瘦到|减到|降到|目标|增重到|长到|练到)[^，,。；;！？?!]{0,8}$"
+)
+_NON_BODY_WEIGHT_SUFFIX_RE = re.compile(
+    r"^\s*(?:的)?(?:杠铃|哑铃|壶铃|配重|负重|深蹲|硬拉|卧推|推举|做组|每组|×|x|\*)", re.I
+)
 
 _WAIST_RE = re.compile(r"腰围\s*[:：是]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米)?", re.I)
 _HIP_RE = re.compile(r"臀围\s*[:：是]?\s*(\d{2,3}(?:\.\d+)?)\s*(?:cm|厘米)?", re.I)
@@ -142,18 +149,33 @@ def extract_body_metric_candidates(
             if m and 100 <= float(m.group(1)) <= 240:
                 _add("height_cm", round(float(m.group(1)), 1), "cm", m)
 
-    # 体重（斤自动换算为 kg）
-    m = _WEIGHT_KG_RE.search(text)
-    if m and 25 <= float(m.group(1)) <= 250:
-        _add("weight_kg", round(float(m.group(1)), 1), "kg", m)
-    else:
-        m = _WEIGHT_JIN_RE.search(text)
-        if m and 50 <= float(m.group(1)) <= 500:
-            _add("weight_kg", round(float(m.group(1)) / 2.0, 1), "kg", m)
-        else:
-            m = _WEIGHT_BARE_RE.search(text)
-            if m and 25 <= float(m.group(1)) <= 250:
-                _add("weight_kg", round(float(m.group(1)), 1), "kg", m)
+    # 体重（斤自动换算为 kg；未显式带“体重”时排除训练负重与目标体重，如“深蹲能加到100kg吗”“想瘦到60kg”）
+    def _is_non_body_weight(match: re.Match) -> bool:
+        ev = match.group(0)
+        if "体重" in ev:
+            return False
+        prefix = text[max(0, match.start() - 12): match.start()]
+        suffix = text[match.end(): min(len(text), match.end() + 8)]
+        return bool(_NON_BODY_WEIGHT_PREFIX_RE.search(prefix) or _NON_BODY_WEIGHT_SUFFIX_RE.search(suffix))
+
+    weight_found = False
+    for m in _WEIGHT_KG_RE.finditer(text):
+        val = float(m.group(1))
+        if 25 <= val <= 250 and not _is_non_body_weight(m):
+            _add("weight_kg", round(val, 1), "kg", m)
+            weight_found = True
+            break
+    if not weight_found:
+        for m in _WEIGHT_JIN_RE.finditer(text):
+            val = float(m.group(1))
+            if 50 <= val <= 500 and not _is_non_body_weight(m):
+                _add("weight_kg", round(val / 2.0, 1), "kg", m)
+                weight_found = True
+                break
+    if not weight_found:
+        m = _WEIGHT_BARE_RE.search(text)
+        if m and 25 <= float(m.group(1)) <= 250:
+            _add("weight_kg", round(float(m.group(1)), 1), "kg", m)
 
     # 腰围 / 臀围
     m = _WAIST_RE.search(text)

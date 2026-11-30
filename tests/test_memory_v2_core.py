@@ -356,3 +356,10 @@ def test_multi_subject_guard_proxy_regex_and_contextual_body_slots():
     assert [c.value for c in p1 if c.field == "primary_goal"] == ["减脂"]
     assert extract_rule_profile_candidates("用哑铃怎么练胸？") == []
     assert extract_rule_profile_candidates("我买了一本新手减脂的书") == []
+
+    # 6. 训练负重与目标体重绝不误当成用户当前体重 weight_kg
+    assert extract_body_metric_candidates("我现在深蹲能加到100kg吗？") == []
+    assert extract_body_metric_candidates("卧推80kg×5组，算一下训练容量") == []
+    assert extract_body_metric_candidates("我想两个月瘦到60kg") == []
+    mixed_w = extract_body_metric_candidates("深蹲100kg，我体重75kg")
+    assert [(c.value["metric"], c.value["value"]) for c in mixed_w] == [("weight_kg", 75.0)]
