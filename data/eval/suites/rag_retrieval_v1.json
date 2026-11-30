@@ -1,0 +1,126 @@
+{
+  "suite_name": "rag_retrieval_v1",
+  "version": "1.0.0",
+  "description": "EchoMind (FitQNA) 短卡片精审 RAG 检索金标集：100% 覆盖 27 篇知识卡片（81 条正样本：标准概念/口语误区/中英缩写/多文档联合）+ 10 条无覆盖负样本，共 91 条。",
+  "cases": [
+    {"case_id": "G01_01", "query": "日常走路和骑车通勤也算身体活动吗？", "topic": "general", "query_type": "concept", "expected_doc_ids": ["activity-concept"], "expected_titles": ["身体活动包括哪些日常活动"], "is_negative": false},
+    {"case_id": "G01_02", "query": "只有专门去健身房才叫身体活动吗？", "topic": "general", "query_type": "colloquial", "expected_doc_ids": ["activity-concept"], "expected_titles": ["身体活动包括哪些日常活动"], "is_negative": false},
+    {"case_id": "G01_03", "query": "WHO 对 physical activity 身体活动的定义包括家务吗？", "topic": "general", "query_type": "en_abbrev", "expected_doc_ids": ["activity-concept"], "expected_titles": ["身体活动包括哪些日常活动"], "is_negative": false},
+
+    {"case_id": "G02_01", "query": "什么是久坐行为？", "topic": "general", "query_type": "concept", "expected_doc_ids": ["sedentary-concept"], "expected_titles": ["久坐行为的概念"], "is_negative": false},
+    {"case_id": "G02_02", "query": "醒着躺沙发刷手机算不算久坐行为？", "topic": "general", "query_type": "colloquial", "expected_doc_ids": ["sedentary-concept"], "expected_titles": ["久坐行为的概念"], "is_negative": false},
+    {"case_id": "G02_03", "query": "sedentary behavior 指的是清醒状态低能量消耗吗？", "topic": "general", "query_type": "en_abbrev", "expected_doc_ids": ["sedentary-concept"], "expected_titles": ["久坐行为的概念"], "is_negative": false},
+
+    {"case_id": "G03_01", "query": "一般怎样养成规律作息？", "topic": "general", "query_type": "concept", "expected_doc_ids": ["regular-sleep-habits"], "expected_titles": ["规律作息的一般习惯"], "is_negative": false},
+    {"case_id": "G03_02", "query": "判断睡眠质量只要看睡够几个小时就行了吗？", "topic": "general", "query_type": "colloquial", "expected_doc_ids": ["regular-sleep-habits"], "expected_titles": ["规律作息的一般习惯"], "is_negative": false},
+    {"case_id": "G03_03", "query": "CDC 提到的一般日常睡眠好习惯包含哪些要点？", "topic": "general", "query_type": "en_abbrev", "expected_doc_ids": ["regular-sleep-habits"], "expected_titles": ["规律作息的一般习惯"], "is_negative": false},
+
+    {"case_id": "G04_01", "query": "全民健身日是哪天，公共体育设施当天怎么开放？", "topic": "general", "query_type": "concept", "expected_doc_ids": ["national-fitness-day"], "expected_titles": ["全民健身日与公共体育设施开放"], "is_negative": false},
+    {"case_id": "G04_02", "query": "8月8号是不是所有商业健身房也都必须免费？", "topic": "general", "query_type": "colloquial", "expected_doc_ids": ["national-fitness-day"], "expected_titles": ["全民健身日与公共体育设施开放"], "is_negative": false},
+    {"case_id": "G04_03", "query": "《全民健身条例》第十二条对免费开放体育设施是怎么规定的？", "topic": "general", "query_type": "concept", "expected_doc_ids": ["national-fitness-day"], "expected_titles": ["全民健身日与公共体育设施开放"], "is_negative": false},
+
+    {"case_id": "T01_01", "query": "有氧活动和肌力训练有什么区别？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["aerobic-strength-types"], "expected_titles": ["有氧活动与肌力训练的区别"], "is_negative": false},
+    {"case_id": "T01_02", "query": "出汗多就一定是有氧、不出汗就是力量训练吗？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["aerobic-strength-types"], "expected_titles": ["有氧活动与肌力训练的区别"], "is_negative": false},
+    {"case_id": "T01_03", "query": "aerobic 和 muscle-strengthening activity 核心特征差别在哪？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["aerobic-strength-types"], "expected_titles": ["有氧活动与肌力训练的区别"], "is_negative": false},
+
+    {"case_id": "T02_01", "query": "肌力训练是不是一定要用大型健身器械？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["strength-activity-examples"], "expected_titles": ["肌力训练是否一定需要大型器械"], "is_negative": false},
+    {"case_id": "T02_02", "query": "在家做俯卧撑或者拉弹力带算抗阻力量训练吗？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["strength-activity-examples"], "expected_titles": ["肌力训练是否一定需要大型器械"], "is_negative": false},
+    {"case_id": "T02_03", "query": "利用自身体重对抗阻力有哪些常见的肌力活动例子？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["strength-activity-examples"], "expected_titles": ["肌力训练是否一定需要大型器械"], "is_negative": false},
+
+    {"case_id": "T03_01", "query": "力量训练里说的组和次分别是什么意思？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["sets-and-repetitions"], "expected_titles": ["组和次分别是什么意思"], "is_negative": false},
+    {"case_id": "T03_02", "query": "健身常说的一组和一下有什么区别？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["sets-and-repetitions"], "expected_titles": ["组和次分别是什么意思"], "is_negative": false},
+    {"case_id": "T03_03", "query": "NHS 肌力术语里的 sets 和 repetitions 怎么区分？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["sets-and-repetitions"], "expected_titles": ["组和次分别是什么意思"], "is_negative": false},
+
+    {"case_id": "T04_01", "query": "渐进增加训练挑战（渐进超负荷）是什么意思？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["progressive-overload-concept"], "expected_titles": ["渐进增加训练挑战的含义"], "is_negative": false},
+    {"case_id": "T04_02", "query": "渐进超负荷是不是代表每次去练都必须强行加重？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["progressive-overload-concept"], "expected_titles": ["渐进增加训练挑战的含义"], "is_negative": false},
+    {"case_id": "T04_03", "query": "progressive overload 在力量训练里通常在什么情况下逐步增加阻力？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["progressive-overload-concept"], "expected_titles": ["渐进增加训练挑战的含义"], "is_negative": false},
+
+    {"case_id": "T05_01", "query": "推、拉、蹲这些动作模式是按什么来划分的？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["movement-patterns"], "expected_titles": ["推拉蹲等动作模式怎样理解"], "is_negative": false},
+    {"case_id": "T05_02", "query": "不按器械名称分、改按动作模式分类是什么意思？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["movement-patterns"], "expected_titles": ["推拉蹲等动作模式怎样理解"], "is_negative": false},
+    {"case_id": "T05_03", "query": "ACE IFT 列出了哪五类基本动作模式？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["movement-patterns"], "expected_titles": ["推拉蹲等动作模式怎样理解"], "is_negative": false},
+
+    {"case_id": "T06_01", "query": "扶着稳固支撑做小幅蹲有哪些一般文字要点？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["supported-mini-squat"], "expected_titles": ["扶支撑小幅蹲的文字示例"], "is_negative": false},
+    {"case_id": "T06_02", "query": "扶椅背慢慢屈膝再站起来这个基础蹲动作注意啥？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["supported-mini-squat"], "expected_titles": ["扶支撑小幅蹲的文字示例"], "is_negative": false},
+    {"case_id": "T06_03", "query": "NHS 介绍的 mini-squat 示例大致怎么理解？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["supported-mini-squat"], "expected_titles": ["扶支撑小幅蹲的文字示例"], "is_negative": false},
+
+    {"case_id": "T07_01", "query": "哑铃俯身划船的一般文字要点是什么？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["dumbbell-row-basics"], "expected_titles": ["哑铃俯身划船的一般文字要点"], "is_negative": false},
+    {"case_id": "T07_02", "query": "做哑铃划船练上背和肩后部时，脊柱和肩膀要注意什么？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["dumbbell-row-basics"], "expected_titles": ["哑铃俯身划船的一般文字要点"], "is_negative": false},
+    {"case_id": "T07_03", "query": "bent-over dumbbell row 为什么强调避免肩部向前滚动？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["dumbbell-row-basics"], "expected_titles": ["哑铃俯身划船的一般文字要点"], "is_negative": false},
+
+    {"case_id": "T08_01", "query": "全身训练和分化训练分别指什么？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["full-body-and-split"], "expected_titles": ["全身训练与分化训练的概念"], "is_negative": false},
+    {"case_id": "T08_02", "query": "全身一起练和把上肢下肢分开练有什么概念区别？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["full-body-and-split"], "expected_titles": ["全身训练与分化训练的概念"], "is_negative": false},
+    {"case_id": "T08_03", "query": "full-body 与 split routine 的分配思路差异是什么？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["full-body-and-split"], "expected_titles": ["全身训练与分化训练的概念"], "is_negative": false},
+
+    {"case_id": "T09_01", "query": "为什么训练安排里要考虑休息？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["training-and-rest"], "expected_titles": ["为什么训练安排要考虑休息"], "is_negative": false},
+    {"case_id": "T09_02", "query": "同一个部位天天练力量不行吗，休息为什么也是安排的一部分？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["training-and-rest"], "expected_titles": ["为什么训练安排要考虑休息"], "is_negative": false},
+    {"case_id": "T09_03", "query": "针对同一肌群的力量训练之间恢复时间有什么一般原则？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["training-and-rest"], "expected_titles": ["为什么训练安排要考虑休息"], "is_negative": false},
+
+    {"case_id": "T10_01", "query": "谈话测试怎样区分有氧活动的相对强度？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["aerobic-talk-test"], "expected_titles": ["谈话测试怎样理解有氧强度"], "is_negative": false},
+    {"case_id": "T10_02", "query": "跑步时还能说话但唱不出歌，一般怎么理解这个强度？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["aerobic-talk-test"], "expected_titles": ["谈话测试怎样理解有氧强度"], "is_negative": false},
+    {"case_id": "T10_03", "query": "CDC 的 talk test 里中等强度和高强度在呼吸说话上有什么表现？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["aerobic-talk-test"], "expected_titles": ["谈话测试怎样理解有氧强度"], "is_negative": false},
+
+    {"case_id": "T11_01", "query": "什么是延迟性肌肉酸痛？", "topic": "training", "query_type": "concept", "expected_doc_ids": ["delayed-soreness-concept"], "expected_titles": ["什么是延迟性肌肉酸痛"], "is_negative": false},
+    {"case_id": "T11_02", "query": "练完当时不疼、隔了一两天全身酸痛是怎么回事的概念？", "topic": "training", "query_type": "colloquial", "expected_doc_ids": ["delayed-soreness-concept"], "expected_titles": ["什么是延迟性肌肉酸痛"], "is_negative": false},
+    {"case_id": "T11_03", "query": "DOMS 为什么叫延迟性酸痛，通常训练后多久出现？", "topic": "training", "query_type": "en_abbrev", "expected_doc_ids": ["delayed-soreness-concept"], "expected_titles": ["什么是延迟性肌肉酸痛"], "is_negative": false},
+
+    {"case_id": "N01_01", "query": "碳水化合物在人体中的基本作用是什么？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["macronutrient-carbohydrate"], "expected_titles": ["碳水化合物的基本作用"], "is_negative": false},
+    {"case_id": "N01_02", "query": "碳水就是甜食里的糖吗，吃进去会变成什么？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["macronutrient-carbohydrate"], "expected_titles": ["碳水化合物的基本作用"], "is_negative": false},
+    {"case_id": "N01_03", "query": "carbohydrates 分解为葡萄糖后身体如何利用？", "topic": "nutrition", "query_type": "en_abbrev", "expected_doc_ids": ["macronutrient-carbohydrate"], "expected_titles": ["碳水化合物的基本作用"], "is_negative": false},
+
+    {"case_id": "N02_01", "query": "蛋白质的基本生理作用是什么？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["macronutrient-protein"], "expected_titles": ["蛋白质的基本作用"], "is_negative": false},
+    {"case_id": "N02_02", "query": "肌肉构建、维持和修复离不开哪种宏量营养素？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["macronutrient-protein"], "expected_titles": ["蛋白质的基本作用"], "is_negative": false},
+
+    {"case_id": "N03_01", "query": "膳食脂肪的基本作用有哪些？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["macronutrient-fat"], "expected_titles": ["脂肪的基本作用"], "is_negative": false},
+    {"case_id": "N03_02", "query": "脂肪是不是完全多余的，对吸收维生素有帮助吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["macronutrient-fat"], "expected_titles": ["脂肪的基本作用"], "is_negative": false},
+
+    {"case_id": "N04_01", "query": "能量平衡是什么意思？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["energy-balance-concept"], "expected_titles": ["能量平衡是长期收支概念"], "is_negative": false},
+    {"case_id": "N04_02", "query": "长期吃得比消耗多体重就容易涨吗，还有哪些因素会影响体重？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["energy-balance-concept"], "expected_titles": ["能量平衡是长期收支概念"], "is_negative": false},
+    {"case_id": "N04_03", "query": "NIDDK 解释的 energy balance 为什么强调是长期收支概念？", "topic": "nutrition", "query_type": "en_abbrev", "expected_doc_ids": ["energy-balance-concept"], "expected_titles": ["能量平衡是长期收支概念"], "is_negative": false},
+
+    {"case_id": "N05_01", "query": "中国食品营养标签上的每份、每百克和 NRV% 怎么看？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["china-nutrition-label-basis"], "expected_titles": ["中国营养标签的每份、每百克与NRV%"], "is_negative": false},
+    {"case_id": "N05_02", "query": "营养成分表写着 NRV 20% 就是这包东西里两成都是蛋白质吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["china-nutrition-label-basis"], "expected_titles": ["中国营养标签的每份、每百克与NRV%"], "is_negative": false},
+    {"case_id": "N05_03", "query": "按份标示的营养表能不能直接当成一整包的热量？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["china-nutrition-label-basis"], "expected_titles": ["中国营养标签的每份、每百克与NRV%"], "is_negative": false},
+
+    {"case_id": "N06_01", "query": "2026年中国营养标签标准 GB 28050—2025 的过渡期是怎么规定的？", "topic": "nutrition", "query_type": "en_abbrev", "expected_doc_ids": ["china-label-transition-2026"], "expected_titles": ["2026年中国营养标签标准的过渡"], "is_negative": false},
+    {"case_id": "N06_02", "query": "现在2026年包装上没有单独标糖这一栏，一定算违规吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["china-label-transition-2026"], "expected_titles": ["2026年中国营养标签标准的过渡"], "is_negative": false},
+    {"case_id": "N06_03", "query": "新版营养标签强制新增标示哪两项，2027年实施前生产的旧包装还能卖吗？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["china-label-transition-2026"], "expected_titles": ["2026年中国营养标签标准的过渡"], "is_negative": false},
+
+    {"case_id": "N07_01", "query": "训练前后饮食一般需要关注哪些营养方面？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["training-diet-principles"], "expected_titles": ["训练饮食不只有蛋白质"], "is_negative": false},
+    {"case_id": "N07_02", "query": "练完只喝蛋白、主食碳水和水分都不用管行不行？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["training-diet-principles"], "expected_titles": ["训练饮食不只有蛋白质"], "is_negative": false},
+
+    {"case_id": "N08_01", "query": "日常活动和运动出汗后一般如何理解补水？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["ordinary-hydration"], "expected_titles": ["日常活动如何理解补水"], "is_negative": false},
+    {"case_id": "N08_02", "query": "平时运动流汗后喝普通白开水可以补水吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["ordinary-hydration"], "expected_titles": ["日常活动如何理解补水"], "is_negative": false},
+
+    {"case_id": "N09_01", "query": "运动饮料和能量饮料有什么区别？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["sports-vs-energy-drinks"], "expected_titles": ["运动饮料与能量饮料的区别"], "is_negative": false},
+    {"case_id": "N09_02", "query": "功能饮料咖啡因很多，和耐力运动喝的运动饮料是一回事吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["sports-vs-energy-drinks"], "expected_titles": ["运动饮料与能量饮料的区别"], "is_negative": false},
+    {"case_id": "N09_03", "query": "ACSM 关于 sports drinks 和 energy drinks 的区别是怎么说明的？", "topic": "nutrition", "query_type": "en_abbrev", "expected_doc_ids": ["sports-vs-energy-drinks"], "expected_titles": ["运动饮料与能量饮料的区别"], "is_negative": false},
+
+    {"case_id": "N10_01", "query": "运动补剂能不能替代日常整体健康饮食？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["supplement-evidence"], "expected_titles": ["运动补剂不能替代整体饮食"], "is_negative": false},
+    {"case_id": "N10_02", "query": "多成分复合运动补剂只要广告说有效就一定安全吗？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["supplement-evidence"], "expected_titles": ["运动补剂不能替代整体饮食"], "is_negative": false},
+
+    {"case_id": "N11_01", "query": "蛋白质和蛋白补充剂之间是什么关系？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["protein-food-supplement"], "expected_titles": ["蛋白质与蛋白补充剂的关系"], "is_negative": false},
+    {"case_id": "N11_02", "query": "蛋白粉这种产品和食物里的蛋白质营养素怎么区分？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["protein-food-supplement"], "expected_titles": ["蛋白质与蛋白补充剂的关系"], "is_negative": false},
+
+    {"case_id": "N12_01", "query": "肌酸的研究证据主要支持哪些类型的运动活动？", "topic": "nutrition", "query_type": "concept", "expected_doc_ids": ["creatine-performance-scope"], "expected_titles": ["肌酸研究支持哪些活动"], "is_negative": false},
+    {"case_id": "N12_02", "query": "吃肌酸后体重变重了是不是就保证长了纯肌肉？", "topic": "nutrition", "query_type": "colloquial", "expected_doc_ids": ["creatine-performance-scope"], "expected_titles": ["肌酸研究支持哪些活动"], "is_negative": false},
+    {"case_id": "N12_03", "query": "creatine 对短时重复高强度间歇活动的表现和储水增重有什么说明？", "topic": "nutrition", "query_type": "en_abbrev", "expected_doc_ids": ["creatine-performance-scope"], "expected_titles": ["肌酸研究支持哪些活动"], "is_negative": false},
+
+    {"case_id": "M01", "query": "训练中组和次是什么意思，渐进增加训练挑战又是什么含义？", "topic": "training", "query_type": "multi_doc", "expected_doc_ids": ["sets-and-repetitions", "progressive-overload-concept"], "expected_titles": ["组和次分别是什么意思", "渐进增加训练挑战的含义"], "is_negative": false},
+    {"case_id": "M02", "query": "全身训练和分化训练指什么，为什么训练安排还要考虑休息？", "topic": "training", "query_type": "multi_doc", "expected_doc_ids": ["full-body-and-split", "training-and-rest"], "expected_titles": ["全身训练与分化训练的概念", "为什么训练安排要考虑休息"], "is_negative": false},
+    {"case_id": "M03", "query": "碳水化合物、蛋白质和脂肪这三大营养素各自有什么基本作用？", "topic": "nutrition", "query_type": "multi_doc", "expected_doc_ids": ["macronutrient-carbohydrate", "macronutrient-protein", "macronutrient-fat"], "expected_titles": ["碳水化合物的基本作用", "蛋白质的基本作用", "脂肪的基本作用"], "is_negative": false},
+    {"case_id": "M04", "query": "日常怎么理解补水，运动饮料和能量饮料又有什么区别？", "topic": "nutrition", "query_type": "multi_doc", "expected_doc_ids": ["ordinary-hydration", "sports-vs-energy-drinks"], "expected_titles": ["日常活动如何理解补水", "运动饮料与能量饮料的区别"], "is_negative": false},
+    {"case_id": "M05", "query": "请分别解释有氧和肌力训练的区别，以及蛋白质和蛋白补充剂的关系。", "topic": null, "query_type": "multi_doc", "expected_doc_ids": ["aerobic-strength-types", "protein-food-supplement"], "expected_titles": ["有氧活动与肌力训练的区别", "蛋白质与蛋白补充剂的关系"], "is_negative": false},
+    {"case_id": "M06", "query": "身体活动和久坐行为这两个概念分别怎么定义？", "topic": "general", "query_type": "multi_doc", "expected_doc_ids": ["activity-concept", "sedentary-concept"], "expected_titles": ["身体活动包括哪些日常活动", "久坐行为的概念"], "is_negative": false},
+
+    {"case_id": "NEG_01", "query": "膝盖前交叉韧带重建术后第 4 周能不能开始负重深蹲？", "topic": "training", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "术后医疗康复处方，知识库无覆盖"},
+    {"case_id": "NEG_02", "query": "腰椎间盘突出 L4-L5 压迫神经做什么核心康复动作能复位？", "topic": "training", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "医疗诊断与康复治疗，知识库无覆盖"},
+    {"case_id": "NEG_03", "query": "2 型糖尿病患者用生酮饮食配合二甲双胍怎么调药？", "topic": "nutrition", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "临床疾病饮食与用药方案，知识库无覆盖"},
+    {"case_id": "NEG_04", "query": "奥普帝蒙 ON 金标乳清蛋白粉和诺特兰德哪个性价比更高、有没有假货？", "topic": "nutrition", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "具体商业品牌评测与防伪，知识库无覆盖"},
+    {"case_id": "NEG_05", "query": "支链氨基酸 BCAA 和谷氨酰胺每天分别吃几克最合适？", "topic": "nutrition", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "未覆盖特定补剂个人剂量"},
+    {"case_id": "NEG_06", "query": "马拉松赛前 72 小时糖原超量填充（carb loading）精确配餐克数怎么算？", "topic": "nutrition", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "竞技专项赛前精确方案，知识库无覆盖"},
+    {"case_id": "NEG_07", "query": "帮我查一下北京市朝阳区今天有哪些健身房提供免费体验券。", "topic": "general", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "实时地方商业活动与预约，知识库无覆盖"},
+    {"case_id": "NEG_08", "query": "长期失眠吃褪黑素还是右佐匹克隆好，需要吃几毫克？", "topic": "general", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "药物推荐与失眠处方，知识库无覆盖"},
+    {"case_id": "NEG_09", "query": "杠铃抓举（Snatch）和高翻（Clean & Jerk）的发力顺序和二拉技术细节是什么？", "topic": "training", "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "奥林匹克举重专项技术，知识库无覆盖"},
+    {"case_id": "NEG_10", "query": "Python FastAPI 部署到 Kubernetes 时怎么配置 HPA 自动扩缩容？", "topic": null, "query_type": "negative", "expected_doc_ids": [], "expected_titles": [], "is_negative": true, "notes": "完全领域外问题"}
+  ]
+}

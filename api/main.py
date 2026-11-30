@@ -982,6 +982,39 @@ async def observability_dashboard(
     return HTMLResponse(content=html)
 
 
+def _load_latest_rag_report(report_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    path = pathlib.Path(report_path or os.getenv("EVAL_RAG_REPORT_PATH", "./data/eval/rag_reports/latest.json"))
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as ex:
+        logger.warning("读取 RAG 评测报告失败 (%s): %s", path, ex)
+        return None
+
+
+@app.get("/eval/rag/latest", tags=["Observability"])
+async def get_latest_rag_eval_report():
+    """读取最新一份独立 RAG 三阶段评测报告 JSON（供 /dashboard/rag 实时刷新）。"""
+    report = _load_latest_rag_report()
+    return {"available": report is not None, "report": report}
+
+
+@app.get("/dashboard/rag", response_class=HTMLResponse, tags=["Observability"])
+async def rag_evaluation_dashboard():
+    """在线白皮书风 RAG 三阶段评测与 Stage 3 三方重排选型大屏（Step 2 第 2 期）。"""
+    from evaluation.rag_dashboard import render_rag_dashboard_html
+
+    report = _load_latest_rag_report()
+    html = render_rag_dashboard_html(
+        report,
+        title="EchoMind · RAG 三阶段评测与重排选型白皮书",
+        mode="online",
+        api_endpoint="/eval/rag/latest",
+    )
+    return HTMLResponse(content=html)
+
+
 @app.get("/metrics")
 async def prometheus_metrics():
     """Prometheus 指标入口。"""

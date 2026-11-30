@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__TITLE__</title>
+<style>
+__STYLES__
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo">RG</div>
+      <div>
+        <h1>__TITLE__</h1>
+        <p>__SUBTITLE__</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="mode-pill" id="modePill">
+        <span class="mode-dot" id="modeDot"></span>
+        <span id="modeText">加载中</span>
+      </span>
+      <a class="btn btn-link" id="traceDashLink" href="/dashboard" style="display:none;">↗ 切换 Trace 瀑布流</a>
+      <button class="btn" id="btnRefresh" style="display:none;" onclick="refreshReport()">↻ 刷新最新报告</button>
+      <button class="btn" onclick="downloadReportJson()">⬇ 导出完整评测 JSON</button>
+    </div>
+  </div>
+</header>
+
+<main class="container" id="appRoot">
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <section class="recommend-banner" id="recommendBanner" style="display:none;"></section>
+
+  <section class="panel" id="stageComparePanel">
+    <div class="panel-head">
+      <div>
+        <span class="panel-title">📊 RAG 三阶段漏斗与指标跃迁（裸向量 → Query 改写 → Stage 3 三方重排）</span>
+        <span class="panel-sub" id="suiteSubtitle"></span>
+      </div>
+      <div class="legend-row" id="barLegend"></div>
+    </div>
+    <div class="panel-body">
+      <div id="groupedBarChart" class="chart-wrap"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="rerankerPanel">
+    <div class="panel-head">
+      <span class="panel-title">🏆 Stage 3 重排器三方选型横评（LLM vs 专用 Rerank vs Jev）</span>
+      <span class="panel-sub">同一 Stage 2 候选池公平对照 · 精度 × 延迟 × 成本 × 胜率</span>
+    </div>
+    <div class="panel-body">
+      <div class="reranker-grid" id="rerankerGrid"></div>
+    </div>
+  </section>
+
+  <section class="two-col">
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">🧭 分主题 / 分题型能力雷达图</span>
+        <div class="tab-group" id="radarTabs">
+          <button class="tab-btn active" data-dim="by_query_type" onclick="switchRadarDim('by_query_type')">按题型</button>
+          <button class="tab-btn" data-dim="by_topic" onclick="switchRadarDim('by_topic')">按主题</button>
+        </div>
+      </div>
+      <div class="panel-body radar-body">
+        <div id="radarSvgWrap" class="radar-wrap"></div>
+        <div id="radarLegend" class="radar-legend"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span class="panel-title">📈 细分维度得分明细（NDCG@K & Hit@3）</span>
+        <span class="panel-sub" id="breakdownMetricNote">定位薄弱环节</span>
+      </div>
+      <div class="panel-body">
+        <div id="breakdownBars" class="breakdown-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="diagnosisPanel">
+    <div class="panel-head">
+      <span class="panel-title">🔍 错题与逐题三方重排诊断面板</span>
+      <div class="filter-chips" id="diagChips"></div>
+    </div>
+    <div class="diag-layout">
+      <aside class="diag-sidebar">
+        <div class="search-box">
+          <input id="caseSearchInput" class="search-input" type="text" placeholder="搜索 case_id / 提问 / 期望文档..." oninput="renderCaseList()" />
+        </div>
+        <div class="case-list" id="caseList"></div>
+      </aside>
+      <div class="diag-detail" id="caseDetail"></div>
+    </div>
+  </section>
+
+  <div class="footer-note" id="footerNote"></div>
+</main>
+
+<script>
+const INITIAL_REPORT = __INITIAL_REPORT__;
+const RAG_DASH_META = __RAG_DASH_META__;
+__SCRIPTS__
+</script>
+</body>
+</html>
