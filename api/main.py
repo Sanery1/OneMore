@@ -250,6 +250,7 @@ async def lifespan(app: FastAPI):
         base_url=cfg.get("base_url"),
         model=cfg["model"],
         baseline_path=os.getenv("EVAL_BASELINE_PATH", "/app/data/eval/baseline.json"),
+        baselines_dir=os.getenv("EVAL_BASELINES_DIR", "./data/eval/baselines"),
     )
 
     if _memory_v2 is not None:
@@ -266,6 +267,8 @@ async def lifespan(app: FastAPI):
             yield
         finally:
             await _eval_jobs.close()
+            if _evaluator is not None and getattr(_evaluator, "_judge_v2", None) is not None:
+                await _evaluator._judge_v2.aclose()
             if _profile_updater is not None:
                 await _profile_updater.close()
             await _mcp_client.close()
@@ -1011,6 +1014,53 @@ async def rag_evaluation_dashboard():
         title="EchoMind · RAG 三阶段评测与重排选型白皮书",
         mode="online",
         api_endpoint="/eval/rag/latest",
+    )
+    return HTMLResponse(content=html)
+
+
+def _load_json_file_optional(path_str: str) -> Optional[Dict[str, Any]]:
+    path = pathlib.Path(path_str)
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception as ex:
+        logger.warning("读取评测/校准 JSON 失败 (%s): %s", path, ex)
+        return None
+
+
+@app.get("/eval/e2e/latest", tags=["Observability"])
+async def get_latest_e2e_eval_report():
+    """读取最新一份端到端 Judge v2 评测报告与人机校准报告 JSON（供 /dashboard/eval 实时刷新）。"""
+    report = _load_json_file_optional(
+        os.getenv("EVAL_E2E_REPORT_PATH", "./data/eval/e2e_reports/latest.json")
+    )
+    calibration = _load_json_file_optional(
+        os.getenv("EVAL_CALIBRATION_REPORT_PATH", "./data/eval/calibration/latest_calibration.json")
+    )
+    return {
+        "available": report is not None,
+        "report": report,
+        "calibration": calibration,
+    }
+
+
+@app.get("/dashboard/eval", response_class=HTMLResponse, tags=["Observability"])
+async def e2e_evaluation_dashboard():
+    """在线白皮书风端到端 Judge v2 评测与人机校准大屏（Step 3 第 3 期）。"""
+    from evaluation.eval_dashboard import render_eval_dashboard_html
+
+    report = _load_json_file_optional(
+        os.getenv("EVAL_E2E_REPORT_PATH", "./data/eval/e2e_reports/latest.json")
+    )
+    calibration = _load_json_file_optional(
+        os.getenv("EVAL_CALIBRATION_REPORT_PATH", "./data/eval/calibration/latest_calibration.json")
+    )
+    html = render_eval_dashboard_html(
+        report,
+        calibration=calibration,
+        mode="online",
+        api_endpoint="/eval/e2e/latest",
     )
     return HTMLResponse(content=html)
 

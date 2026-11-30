@@ -18,11 +18,13 @@ import hashlib
 import inspect
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import httpx
 from anthropic import AsyncAnthropic
 
 from core.llm_utils import extract_text_content
@@ -144,12 +146,67 @@ class MCPToolManager:
       用户查询 → 查询改写（多角度子查询）→ 并行召回 → 结果重排 → 返回 Top-K
     """
 
-    def __init__(self, api_key: str, base_url: Optional[str] = None, model: str = "claude-3-5-sonnet-20241022"):
+    def __init__(
+        self,
+        api_key: str,
+        base_url: Optional[str] = None,
+        model: str = "claude-3-5-sonnet-20241022",
+        *,
+        rewrite_api_format: Optional[str] = None,
+        rewrite_api_key: Optional[str] = None,
+        rewrite_base_url: Optional[str] = None,
+        rewrite_model: Optional[str] = None,
+        rewrite_enable_thinking: Optional[bool] = None,
+        rewrite_max_tokens: Optional[int] = None,
+        rewrite_timeout_s: Optional[float] = None,
+    ):
         kwargs: Dict[str, Any] = {"api_key": api_key}
         if base_url:
             kwargs["base_url"] = base_url
         self._client = AsyncAnthropic(**kwargs)
         self._model  = model
+
+        # 独立 Query 改写配置（与主大模型解耦，支持单独配置模型、协议与思考模式开关）
+        self._rewrite_api_format = (
+            (rewrite_api_format if rewrite_api_format is not None else os.getenv("RAG_REWRITE_API_FORMAT", "anthropic"))
+            .strip()
+            .lower()
+            or "anthropic"
+        )
+        rw_key = (rewrite_api_key if rewrite_api_key is not None else os.getenv("RAG_REWRITE_API_KEY", "")).strip()
+        rw_base = (rewrite_base_url if rewrite_base_url is not None else os.getenv("RAG_REWRITE_BASE_URL", "")).strip()
+        rw_model = (rewrite_model if rewrite_model is not None else os.getenv("RAG_REWRITE_MODEL", "")).strip()
+        self._rewrite_model = rw_model or model
+        self._rewrite_api_key = rw_key or api_key
+        self._rewrite_base_url = rw_base or (base_url or "")
+
+        if rewrite_enable_thinking is not None:
+            self._rewrite_enable_thinking = bool(rewrite_enable_thinking)
+        else:
+            self._rewrite_enable_thinking = (
+                os.getenv("RAG_REWRITE_ENABLE_THINKING", "false").strip().lower() in ("1", "true", "yes")
+            )
+        raw_rw_tokens = (
+            rewrite_max_tokens
+            if rewrite_max_tokens is not None
+            else int(os.getenv("RAG_REWRITE_MAX_TOKENS", "1024"))
+        )
+        self._rewrite_max_tokens = max(256, min(4096, int(raw_rw_tokens)))
+        raw_rw_timeout = (
+            rewrite_timeout_s
+            if rewrite_timeout_s is not None
+            else float(os.getenv("RAG_REWRITE_TIMEOUT_S", "12"))
+        )
+        self._rewrite_timeout_s = max(1.0, float(raw_rw_timeout))
+
+        # 若为独立 Anthropic 网关/密钥，则新建独立客户端；否则复用 self._client（兼容既有单测 Mock）
+        self._rewrite_client: Optional[AsyncAnthropic] = None
+        if self._rewrite_api_format == "anthropic" and (rw_key or rw_base):
+            rw_kwargs: Dict[str, Any] = {"api_key": self._rewrite_api_key}
+            if self._rewrite_base_url:
+                rw_kwargs["base_url"] = self._rewrite_base_url
+            self._rewrite_client = AsyncAnthropic(**rw_kwargs)
+
         self._tools: Dict[str, Tool] = {}
         self._cache_versions: Dict[str, int] = {}
         self._cache: Dict[str, tuple] = {}   # key → (result, expire_at, reranked)
@@ -158,6 +215,14 @@ class MCPToolManager:
         """共享只读依赖和 HTTP 客户端，隔离工具统计、熔断和缓存。"""
         other = object.__new__(type(self))
         other._client, other._model = self._client, self._model
+        other._rewrite_api_format = self._rewrite_api_format
+        other._rewrite_model = self._rewrite_model
+        other._rewrite_api_key = self._rewrite_api_key
+        other._rewrite_base_url = self._rewrite_base_url
+        other._rewrite_enable_thinking = self._rewrite_enable_thinking
+        other._rewrite_max_tokens = self._rewrite_max_tokens
+        other._rewrite_timeout_s = self._rewrite_timeout_s
+        other._rewrite_client = self._rewrite_client
         other._cache, other._cache_versions = {}, {}
         other._tools = {name: replace(tool) for name, tool in self._tools.items()}
         return other
@@ -333,16 +398,77 @@ class MCPToolManager:
 原始查询: "{query}"
 返回 JSON 数组，例如: ["子查询1", "子查询2", "子查询3"]"""
         prompt = self._clean_text(prompt)
-        model_name = getattr(self, "_model", None)
-        with start_span("query_rewrite", kind="query_rewrite", model=model_name, query=query, n=n) as rw_span:
+        rw_format = getattr(self, "_rewrite_api_format", "anthropic")
+        model_name = getattr(self, "_rewrite_model", None) or getattr(self, "_model", None)
+        enable_thinking = getattr(self, "_rewrite_enable_thinking", False)
+        max_tokens = getattr(self, "_rewrite_max_tokens", 1024)
+        timeout_s = getattr(self, "_rewrite_timeout_s", 12.0)
+
+        with start_span(
+            "query_rewrite",
+            kind="query_rewrite",
+            model=model_name,
+            query=query,
+            n=n,
+            api_format=rw_format,
+            enable_thinking=enable_thinking,
+            max_tokens=max_tokens,
+        ) as rw_span:
             try:
-                resp = await asyncio.wait_for(self._client.messages.create(
-                    model=self._model, max_tokens=512, temperature=0.3,
-                    messages=[{"role": "user", "content": prompt}],
-                ), timeout=10)
-                rw_span.set_usage_from_response(resp, model=model_name)
-                raw = extract_text_content(resp.content)
+                if rw_format == "openai":
+                    base = getattr(self, "_rewrite_base_url", "").rstrip("/")
+                    url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+                    payload: Dict[str, Any] = {
+                        "model": model_name,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 0.3,
+                        "max_tokens": max_tokens,
+                    }
+                    if not enable_thinking:
+                        payload["enable_thinking"] = False
+                    async with httpx.AsyncClient(follow_redirects=True) as client:
+                        http_resp = await client.post(
+                            url,
+                            headers={
+                                "Authorization": f"Bearer {getattr(self, '_rewrite_api_key', '')}",
+                                "Content-Type": "application/json",
+                            },
+                            json=payload,
+                            timeout=timeout_s,
+                        )
+                    if http_resp.status_code >= 400:
+                        raise RuntimeError(f"Query 改写接口返回 HTTP {http_resp.status_code}")
+                    data = http_resp.json()
+                    rw_span.set_usage_from_response(data, model=model_name)
+                    choices = data.get("choices") or []
+                    msg = (choices[0].get("message") if choices and isinstance(choices[0], dict) else {}) or {}
+                    content = msg.get("content")
+                    raw = (
+                        "".join(
+                            str(p.get("text", ""))
+                            for p in content
+                            if isinstance(p, dict) and p.get("type") in (None, "text", "output_text")
+                        )
+                        if isinstance(content, list)
+                        else str(content or "")
+                    )
+                else:
+                    client = getattr(self, "_rewrite_client", None) or self._client
+                    req_kwargs: Dict[str, Any] = {
+                        "model": model_name,
+                        "max_tokens": max_tokens,
+                        "temperature": 0.3,
+                        "messages": [{"role": "user", "content": prompt}],
+                    }
+                    if not enable_thinking:
+                        req_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                    resp = await asyncio.wait_for(client.messages.create(**req_kwargs), timeout=timeout_s)
+                    rw_span.set_usage_from_response(resp, model=model_name)
+                    raw = extract_text_content(resp.content)
+
                 s, e = raw.find("["), raw.rfind("]") + 1
+                if s < 0 or e <= s:
+                    raise ValueError("改写结果中未找到 JSON 数组")
                 queries = json.loads(raw[s:e])
                 # 原始查询也保留，去重
                 sub_queries = list(dict.fromkeys([query] + [q[:2000] for q in queries if isinstance(q, str) and q.strip()][:n]))

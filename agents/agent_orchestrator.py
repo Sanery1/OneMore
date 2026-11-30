@@ -858,7 +858,20 @@ class EscalationAgent(BaseAgent):
             self.stats.total += 1
             intent = req.intent.value if req.intent else "unknown"
             urgency = req.urgency.name if req.urgency else "UNKNOWN"
-            entities = json.dumps(req.entities or {}, ensure_ascii=False)
+            entity_labels = {
+                "goal": "目标",
+                "equipment": "器械",
+                "exercise_name": "动作",
+                "muscle_group": "肌群",
+                "diet_topic": "饮食主题",
+                "body_part": "部位/状态",
+            }
+            formatted_parts = [
+                f"{entity_labels.get(k, k)}：{'、'.join(str(x) for x in v)}"
+                for k, v in (req.entities or {}).items()
+                if isinstance(v, list) and v
+            ]
+            entities_summary = "；".join(formatted_parts) if formatted_parts else "暂无"
             reason = IntentRecognizer.escalation_reason(
                 req.message, req.history, req.analysis, safety_flags=req.safety_flags
             )
@@ -874,8 +887,8 @@ class EscalationAgent(BaseAgent):
                 "需人工核验\n\n"
                 f"升级原因：{explanation}\n"
                 f"交接摘要：{req.message[:240]}\n"
-                f"已有信息：{entities}\n"
-                "本系统当前只生成升级原因和交接摘要，尚未接入真实人工队列，也不代表已有真人接手。"
+                f"已有信息：{entities_summary}\n"
+                "本系统已为您生成升级原因与交接摘要，供人工核验通道跟进；当前自动回复不代表已完成转接或已有真人接手。"
             )
             ms = (time.monotonic() - t0) * 1000
             self.stats.success += 1
