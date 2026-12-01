@@ -1,0 +1,412 @@
+{
+  "suite_name": "rag_longdoc_hard_v1",
+  "version": "1.1.0",
+  "description": "Step 4.5 高难度长文档口语/零术语/跨段检索集（25 题）：采用免 Chunk-ID 的黄金原文区间覆盖率（Evidence Span Coverage >= 0.60）作为核心命中判据，覆盖《健身营养书》(11题) + 《基础肌动学》(11题) + 领域边缘无覆盖负样本(3题)，兼顾语义定位精度与分片完整性校验。",
+  "cases": [
+    {
+      "case_id": "LH_N01",
+      "query": "练完撸铁特别容易感冒、嗓子不舒服，是不是刚练完那几个小时抵抗力变差了，靠吃点什么能缓解？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "所谓的“开窗现象”就是，艰苦训练会让运动者血液中压力激素的浓度改变，从而使某几种免疫细胞的活性发生改变",
+        "虽然这些细胞的免疫功能会在3~24小时内恢复，但在训练结束到细胞免疫功能恢复之前的这段时间里，运动者很容易被病原体感染",
+        "运动者在高强度训练前后摄入可快速吸收碳水化合物，至少在一定程度上可以减缓免疫力下降。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["开窗现象", "3~24小时", "可快速吸收碳水化合物", "30~60克"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》第8章免疫系统“开窗现象”与高强度训练前后快碳补给策略"
+    },
+    {
+      "case_id": "LH_N02",
+      "query": "减脂期晚上饿着不吃饭到底有没有特殊的瘦身魔力，还是说全天吃进去的总量才算数？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "但是目前人们了解的更多的是，对体脂率起决定作用的是每日热量摄入总量，而非进食的时间。",
+        "一项最近的研究显示，早餐吃得多可以使体重下降，而重视晚餐则可以更好地稳定去脂体重"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["不吃晚餐", "每日热量摄入总量", "17点后", "无痛减脂法"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》7.9 不吃晚餐减肥法的科学评价"
+    },
+    {
+      "case_id": "LH_N03",
+      "query": "增肌期放开肚子啥都使劲吃，涨上去的体重里到底有多少是真肌肉、多少是肥肉？",
+      "topic": "nutrition",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "根据研究，大多数运动者增加的体重里只有30%~40%是去脂体重，剩下的全是脂肪"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["膨胀大法", "30%~40%", "去脂体重", "Bulking Up"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》7.10 增重饮食法（膨胀大法 Bulking Up）增重构成比例"
+    },
+    {
+      "case_id": "LH_N04",
+      "query": "减脂少吃主食那段时间整个人特别容易烦躁、心情低落，网上说多吃香蕉能开心靠谱吗？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "饥饿或减少碳水化合物的摄入会使大脑相关区域的“幸福感制造者”血清素的水平下降，从而使人产生攻击性和意志消沉",
+        "与这个广为人知的认知相反的是，像香蕉这样含有极微量血清素的食物是不能成为“幸福感制造者”的。",
+        "真正的血清素提供者是碳水化合物，因为它能够促进胰岛素的分泌。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["幸福感制造者", "血清素", "香蕉", "心情郁结"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》6.5 食物的情感作用（血清素机制与香蕉误区）"
+    },
+    {
+      "case_id": "LH_N05",
+      "query": "喝黑咖啡和喝茶哪个提神来得更快，如果喝咖啡顺便配点葡萄柚汁或者抽烟，劲儿持续时间会变吗？",
+      "topic": "nutrition",
+      "query_type": "cross_section_detail",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "如果直接饮用过滤式咖啡，那么咖啡因起效最快。如果咖啡中还含有糖、牛奶或者咖啡粉残余等，咖啡因起效就慢。茶叶中的咖啡因因与某些物质（比如茶多酚）结合，起效也较慢",
+        "血液中咖啡因的浓度会在饮用咖啡约1小时后达到峰值，半衰期则发生在饮用咖啡后的3~7小时",
+        "抽烟会加快体内咖啡因的分解速度。如果喝咖啡的同时喝一杯葡萄柚汁，咖啡因的功效就会被延长。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["过滤式咖啡", "茶多酚", "葡萄柚汁", "3~7小时"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》1.9 含咖啡因饮料的吸收速率、半衰期与相互作用"
+    },
+    {
+      "case_id": "LH_N06",
+      "query": "练完晚上跟朋友喝酒，第二天容易没力气甚至抽筋，是因为排掉太多水分和哪些矿物质？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "酒精会加快肾脏排出水分的速度，并且会严重扰乱血液中的矿物质平衡。人体内受酒精影响最严重的矿物质有镁、锌和钾，而可以预见的后果包括身体无力和抽筋等。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["肾脏排出水分", "镁、锌和钾", "抽筋", "维生素 B"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》1.10 酒精对力量训练者矿物质平衡的影响"
+    },
+    {
+      "case_id": "LH_N07",
+      "query": "头一天晚上蒸桑拿蒸太久出了一大身汗，第二天去健身房状态掉得很厉害，身体缺水严重得缓多久？",
+      "topic": "nutrition",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "当身体失水超过体重的3%时，它要耗费16~24小时才能恢复",
+        "因此，前一晚洗桑拿的时间过长有可能影响第二天的运动成绩。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["洗桑拿", "失水超过体重的3%", "16~24小时", "应激激素"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》第1章失水超过体重3%的恢复周期与激素变化"
+    },
+    {
+      "case_id": "LH_N08",
+      "query": "哪种家常食物配鸡蛋吃，身体拿去合成自身蛋白的利用率能比单吃纯肉还高，大概得配多少？",
+      "topic": "nutrition",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "土豆和鸡蛋的组合，也即600克土豆加一个全鸡蛋的生物价高达136（表11）。这个组合的功效是惊人的：一个不从事体育运动的成年人每天只需30~40克这样的蛋白质就可以实现体内的氮平衡！"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["科弗兰尼", "136", "土豆和鸡蛋", "600克", "1.2千克"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》5.4 蛋白质生物价（土豆+全鸡蛋 BV=136 经典实验）"
+    },
+    {
+      "case_id": "LH_N09",
+      "query": "超市卖的无糖巧克力写着不升血糖，那减脂期多吃几块是不是就不会长胖了？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "营养性代糖含有热量，甜味剂则不含",
+        "一些健身者因为营养性代糖不会引起胰岛素的分泌，就以为吃下一块无糖巧克力不会生成脂肪，这其实是个谬论。因为如果人摄入了太多的热量，那么多余的热量迟早会储存在体内，也就是脂肪细胞中。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["营养性代糖", "无糖巧克力", "谬论", "非营养性代糖"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》2.10.1 营养性代糖与非营养性代糖热量误区"
+    },
+    {
+      "case_id": "LH_N10",
+      "query": "每天按每公斤体重吃超过两克蛋白粉和肉，会不会把腰子吃坏或者让骨头缺钙？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "如果人们按每天每千克体重高于2克的标准摄入蛋白质，那么很多食物会被剔除出食谱",
+        "大量摄入蛋白质还可能导致人体出现胰岛素抵抗、肾功能变差、肾结石高发的问题；此外，血液过酸会使更多的钙通过尿液流失，理论上会对骨骼健康造成危害"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["高于2克", "肾功能变差", "肾结石", "尿液流失"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》5.8 蛋白质对人体健康的影响（>2g/kg 潜在风险讨论）"
+    },
+    {
+      "case_id": "LH_N11",
+      "query": "现在老有保健品广告说土地种太狠了、蔬菜水果没以前有营养了，必须吃补片，这说法真的假的？",
+      "topic": "nutrition",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["健身营养书"],
+      "expected_titles": ["健身营养书"],
+      "expected_evidence": [
+        "目前用科学手段还不能证明常见食物所含的营养素变贫乏了。比如我们比较过去50年间某些食物中营养素的含量时，并没有发现水果或蔬菜中的维生素或矿物质的含量减少"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["贫瘠", "类胡萝卜素", "500种", "50年间", "分析技术"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《健身营养书》8.2 食物能为人体提供足够的微量营养素吗？"
+    },
+
+    {
+      "case_id": "LH_T01",
+      "query": "做俯卧撑撑到最高点的时候，后面两块背骨像小翅膀一样翘起来贴不住肋骨，是哪块肉太弱了、怎么针对练？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "前锯肌无力最明显的症状之一是肩胛骨“翼状突起”。翼状是指肩胛骨的内侧边缘从胸廓抬起，使其看起来像鸟的翅膀。",
+        "旨在强化前锯肌的康复计划通常被称为俯卧撑强化训练。此训练扩大了俯卧撑的最后阶段的活动范围，也就是在俯卧撑的最后阶段使肩胛骨更多前伸，使胸部离地面更远。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["翼状肩胛", "翼状突起", "俯卧撑强化训练", "鸟的翅膀"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第4章功能考量：翼状肩胛与前锯肌强化"
+    },
+    {
+      "case_id": "LH_T02",
+      "query": "手臂往两侧平举超过头顶时，肩膀骨头老觉得夹着卡着疼，把胳膊往外转或者稍微往前斜着举为什么就不卡了？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "如果肩关节外旋，大结节位于喙肩弓（coracoacromial arch）的后方，就避免了与肩峰的完全撞击。",
+        "肩胛骨平面位于冠状面前方约35°。肩胛骨平面上的肩关节外展，通常被称为肩胛位，将肱骨大结节置于肩峰最高点之下，有助于防止骨撞击"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["肩峰下撞击", "喙肩弓", "肩胛骨平面", "35°"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第4章临床见解：预防肩峰下撞击的两种方法"
+    },
+    {
+      "case_id": "LH_T03",
+      "query": "正常把胳膊从体侧一路举到头顶贴耳朵，大臂骨头和后背那块三角骨各自转了多少度、俩人是怎么配合的？",
+      "topic": "training",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "在正常的肩外展（或屈曲）过程中，盂肱关节和肩胛胸壁关节之间存在自然的2∶1的比例或节律。",
+        "肩关节正常达到的外展",
+        "是盂肱关节外展",
+        "和肩胛骨上旋"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["肩肱节律", "2∶1", "120", "肩胛骨上旋"],
+      "min_keyword_hits": 3,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第4章肩肱节律（2:1 比例，盂肱120°+肩胛上旋60°）"
+    },
+    {
+      "case_id": "LH_T04",
+      "query": "为什么举大重量时动作越慢反而越能憋出大劲儿，而停在半空僵持不动时劲儿比慢慢往上举还大？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "在向心收缩时，肌肉产生的力量随着收缩速度的增加而减少。",
+        "肌肉的等长收缩比任何速度的向心收缩产生的力更大。因为等长收缩的速度为零，所以几乎所有可用的肌动蛋白－肌球蛋白横桥都可形成，并且有足够的时间来发挥它们的最大产力潜能。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["力量-速度关系", "等长收缩的速度为零", "肌动蛋白－肌球蛋白横桥", "结缔组织的弹性"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第3章肌肉的力量-速度关系（含横桥机制）"
+    },
+    {
+      "case_id": "LH_T05",
+      "query": "起跳摸高前为什么大家都会下意识先快速蹲一下再蹦，而不是死蹲在下面停两秒再起跳？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "快速牵伸类似于快速拉伸橡皮筋，使肌肉形成弹性负荷，从而在完成所需的动作（在此情况下为跳跃动作）时释放存储的能量。",
+        "增强式训练是另一个例子，是运动员经常用来提高训练和表现的一组特定的运动。这些运动包括在运动前快速牵伸肌肉以提升产生力的能力。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["快速牵伸", "橡皮筋", "弹性负荷", "增强式训练"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第3章思考：快速牵伸产生最大肌力与增强式训练"
+    },
+    {
+      "case_id": "LH_T06",
+      "query": "为什么有些横跨俩关节的肌肉，两头一块儿使劲缩到头的时候反而一点力气都使不上？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "而主动不足发生在因为主动执行某一特定动作的多关节肌（主动肌）变得太短而不能产生有用或有效的力量。",
+        "当肱二头肌在两端同时收缩时，便可快速产生肘关节屈曲伴肩关节完全屈曲这样非自然的运动，使肌肉在短时间内短缩。由于形成肌动蛋白-肌球蛋白的横桥越来越少，这种类型的运动显著降低了肌肉产生力量的潜能。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["主动不足", "被动不足", "功能性无力", "极度短缩"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第3章临床见解：主动不足与被动不足"
+    },
+    {
+      "case_id": "LH_T07",
+      "query": "反复用力拧东西或者打球后，手肘外侧那块小骨头疼得厉害，主要是前臂哪一侧的肉用太狠了？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "需要重复用力抓握的活动，如用锤子敲打或打网球，可能会过度使用腕伸肌，尤其是桡侧腕短伸肌。这种现象称为外上髁炎或网球肘，这是由于腕伸肌近端附着处受力所造成的炎症"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["网球肘", "外上髁炎", "桡侧腕短伸肌", "骨嵴"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第6章临床见解：什么是“网球肘”？"
+    },
+    {
+      "case_id": "LH_T08",
+      "query": "长期手腕别着劲干活，手掌靠近大拇指那半边发麻刺痛、甚至大拇指根那块肉变瘦没劲，是手腕里什么通道压着神经了？",
+      "topic": "training",
+      "query_type": "colloquial_zero_jargon",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "由于腕管内空间狭小，滑膜的肿胀会压迫正中神经，导致腕管综合征。腕管综合征的特征是在正中神经的感觉分布区域出现疼痛或感觉异常（刺痛），或两者兼有。严重时，拇指周围的内在肌可能会出现无力和萎缩。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["腕管综合征", "正中神经", "滑膜鞘", "感觉异常"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第6章临床见解：腕管综合征"
+    },
+    {
+      "case_id": "LH_T09",
+      "query": "走路单脚踩地那一下，屁股侧面哪些肌肉必须拉住才不会让另一边胯往下掉，旁边骨头突出处怎么帮肌肉省力？",
+      "topic": "training",
+      "query_type": "cross_section_detail",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "臀中肌及臀小肌借由附着到股骨的大转子上来增长其内在的力臂。",
+        "髋外展肌必须维持骨盆水平，避免对侧下降或过度下降。"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["单支撑期", "大转子", "内在的力臂", "维持骨盆水平", "外展力矩"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第9章臀中肌与大转子增大内部力臂的力学分析"
+    },
+    {
+      "case_id": "LH_T10",
+      "query": "打篮球急停变向、没跟人撞上结果膝盖里那根十字韧带断了，通常是哪三个腿部动作凑到一块儿引发的？",
+      "topic": "training",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "近70%的运动相关的前交叉韧带损伤，发生在非接触性或最小接触性运动中。",
+        "合并以下3个生物力学因素时，前交叉韧带会处于受伤的高风险中：①当膝关节处于轻度屈曲或完全伸展时股四头肌强烈收缩；②膝关节出现明显的“外翻塌陷”；③膝关节过度外旋"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["前交叉韧带", "70%", "外翻塌陷", "非接触性", "过度外旋"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第10章非接触性前交叉韧带损伤三要素"
+    },
+    {
+      "case_id": "LH_T11",
+      "query": "膝盖前面那块圆骨头在爬楼梯和起跳时到底起什么杠杆作用，万一做手术拿掉了大腿前侧劲儿会掉多少？",
+      "topic": "training",
+      "query_type": "colloquial_numerical",
+      "expected_doc_ids": ["基础肌动学"],
+      "expected_titles": ["基础肌动学"],
+      "expected_evidence": [
+        "完整的髌骨为股四头肌创造了一个2英寸（约5cm，1英寸≈2.5cm）的内部力臂。",
+        "在没有髌骨的情况下，股四头肌的内部力臂减少到1.5英寸（约3.8cm）。在当股四头肌同样能提供250磅（113kg）的力且用力一致时，伸膝力矩减少到了375磅·英寸"
+      ],
+      "min_evidence_coverage": 0.6,
+      "expected_chunk_keywords": ["髌骨切除术", "内部力臂", "500磅", "375磅", "2英寸"],
+      "min_keyword_hits": 2,
+      "is_negative": false,
+      "notes": "对应《基础肌动学》第10章髌股关节与髌骨切除前后伸膝力矩对比"
+    },
+
+    {
+      "case_id": "LH_NEG01",
+      "query": "最近网上很火的 16+8 轻断食配合防弹咖啡，对亚洲女性多囊卵巢综合征的胰岛素抵抗改善率是多少？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "expected_doc_ids": [],
+      "expected_titles": [],
+      "is_negative": true,
+      "notes": "领域边缘高混淆负样本：流行轻断食与特定妇科内分泌疾病数据，两本教材均无覆盖"
+    },
+    {
+      "case_id": "LH_NEG02",
+      "query": "力量举 IPF 官方比赛规则里，相扑硬拉穿的软底鞋鞋底最大允许厚度是多少毫米？",
+      "topic": "training",
+      "query_type": "negative",
+      "expected_doc_ids": [],
+      "expected_titles": [],
+      "is_negative": true,
+      "notes": "领域边缘高混淆负样本：力量举赛事装备尺规，两本教材均无覆盖"
+    },
+    {
+      "case_id": "LH_NEG03",
+      "query": "筋膜枪每分钟 3200 转和 2400 转的振幅毫米数，对运动后血乳酸清除速率的临床对照差异有多大？",
+      "topic": "training",
+      "query_type": "negative",
+      "expected_doc_ids": [],
+      "expected_titles": [],
+      "is_negative": true,
+      "notes": "领域边缘高混淆负样本：现代恢复硬件参数实验，两本教材均无覆盖"
+    }
+  ]
+}

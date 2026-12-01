@@ -29,8 +29,10 @@ from core.embeddings import (
 from tooling.chunking import (
     BaselineFixedChunker,
     ChunkingStrategy,
+    PARENT_CHILD_SCHEMA_VERSION,
     build_chunking_strategy,
     expand_parent_chunks,
+    fetch_parent_siblings_from_collection,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,6 +107,11 @@ class KnowledgeBase:
             "embedding_model": self._embedding_provider.model,
             "embedding_dim": self._embedding_provider.dimension,
             "chunking_strategy": self._chunking.name,
+            **(
+                {"parent_child_schema": PARENT_CHILD_SCHEMA_VERSION}
+                if self._chunking.name == "parent_child"
+                else {}
+            ),
         }
         try:
             self._collection = self._get_or_create_collection(
@@ -261,6 +268,9 @@ class KnowledgeBase:
                             meta["heading_path"] = ci.heading_path
                         if ci.parent_id:
                             meta["parent_id"] = ci.parent_id
+                            meta["child_index"] = int(ci.child_index)
+                            meta["prefix_len"] = int(ci.prefix_len)
+                            meta["overlap_chars"] = int(ci.overlap_chars)
                         if ci.parent_content:
                             meta["parent_content"] = ci.parent_content
                     metadatas.append(meta)
@@ -318,10 +328,17 @@ class KnowledgeBase:
                     **({"heading_path": meta["heading_path"]} if "heading_path" in meta else {}),
                     **({"parent_id": meta["parent_id"]} if "parent_id" in meta else {}),
                     **({"parent_content": meta["parent_content"]} if "parent_content" in meta else {}),
+                    **({"child_index": meta["child_index"]} if "child_index" in meta else {}),
+                    **({"prefix_len": meta["prefix_len"]} if "prefix_len" in meta else {}),
+                    **({"overlap_chars": meta["overlap_chars"]} if "overlap_chars" in meta else {}),
                     **({"chunk_strategy": meta["chunk_strategy"]} if "chunk_strategy" in meta else {}),
                 }
                 items.append(item)
-        return expand_parent_chunks(items, top_k=top_k)
+        return expand_parent_chunks(
+            items,
+            top_k=top_k,
+            sibling_fetcher=lambda pids: fetch_parent_siblings_from_collection(collection, pids),
+        )
 
     def search(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
         """

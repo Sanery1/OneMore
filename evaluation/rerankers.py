@@ -201,6 +201,7 @@ class LLMReranker(BaseReranker):
         structured_format: bool = False,
         timeout_s: float = 30.0,
         max_tokens: int = 2048,
+        enable_thinking: Optional[bool] = None,
         input_cost_per_1m: Optional[float] = None,
         output_cost_per_1m: Optional[float] = None,
     ):
@@ -211,6 +212,14 @@ class LLMReranker(BaseReranker):
         self.structured_format = structured_format
         self.timeout_s = timeout_s
         self.max_tokens = max_tokens
+        if enable_thinking is not None:
+            self.enable_thinking = bool(enable_thinking)
+        else:
+            self.enable_thinking = os.getenv("RAG_RERANK_ENABLE_THINKING", "false").strip().lower() in (
+                "1",
+                "true",
+                "yes",
+            )
         self.input_cost_per_1m = (
             input_cost_per_1m
             if input_cost_per_1m is not None
@@ -324,12 +333,18 @@ class LLMReranker(BaseReranker):
                     "messages": [{"role": "user", "content": prompt}],
                 }
                 sig_params = inspect.signature(client.messages.create).parameters
-                if "temperature" in sig_params or any(
+                accepts_var_kw = any(
                     p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
-                ):
+                )
+                extra_body: Dict[str, Any] = {}
+                if "temperature" in sig_params or accepts_var_kw:
                     create_kwargs["temperature"] = 0.0
                 elif "extra_body" in sig_params:
-                    create_kwargs["extra_body"] = {"temperature": 0.0}
+                    extra_body["temperature"] = 0.0
+                if not self.enable_thinking:
+                    extra_body["thinking"] = {"type": "disabled"}
+                if extra_body and ("extra_body" in sig_params or accepts_var_kw):
+                    create_kwargs["extra_body"] = extra_body
 
                 resp = await asyncio.wait_for(
                     client.messages.create(**create_kwargs),

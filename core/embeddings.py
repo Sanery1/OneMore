@@ -207,6 +207,11 @@ class EmbeddingProvider:
             "total_tokens": self.total_tokens,
         }
 
+    def clear_cache(self) -> None:
+        """清空本地向量缓存（用于多组消融实验公平对比 P95 延迟）。"""
+        with self._cache_lock:
+            self._cache.clear()
+
     def close(self) -> None:
         if self._owns_client and self._http_client is not None:
             try:

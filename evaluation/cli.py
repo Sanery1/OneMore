@@ -688,9 +688,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_ld.add_argument("--suite-out", default="data/eval/suites/rag_longdoc_v1.json", help="同步生成测试集草稿路径")
     p_ld.add_argument("--target-cases", type=int, default=50, help="抽样生成测试题数量（建议 40~60）")
 
-    # ablate 子命令（Step 4 全量 Before vs After 消融闭环）
-    p_ab = sub.add_parser("ablate", help="运行 Step 4 RAG 优化 Before vs After 消融实验并导出白皮书对比报告")
-    p_ab.add_argument("--datasets", default="short,longdoc", help="逗号分隔的数据集：short,longdoc")
+    # ablate 子命令（Step 4 / 4.5 Before vs After 消融闭环）
+    p_ab = sub.add_parser("ablate", help="运行 Step 4 / 4.5 RAG 优化 Before vs After 消融实验并导出白皮书对比报告")
+    p_ab.add_argument("--datasets", default="short_lite,longdoc_hard", help="逗号分隔的数据集：short,short_lite,longdoc,longdoc_hard")
+    p_ab.add_argument("--short-suite", default="data/eval/suites/rag_retrieval_v1.json", help="短卡片全量题集路径")
+    p_ab.add_argument("--short-lite-suite", default="data/eval/suites/rag_retrieval_lite_v1.json", help="短卡片精简题集路径")
+    p_ab.add_argument("--longdoc-suite", default="data/eval/suites/rag_longdoc_v1.json", help="长文档标准题集路径")
+    p_ab.add_argument("--longdoc-hard-suite", default="data/eval/suites/rag_longdoc_hard_v1.json", help="长文档高难度 Hard Set 题集路径")
     p_ab.add_argument("--limit", type=int, default=0, help="每套仅评测前 N 题（0 表示全量）")
     p_ab.add_argument("--concurrency", type=int, default=3, help="请求并发数（默认 3）")
     p_ab.add_argument("--best-chunking", default="auto", choices=["auto", "baseline_500", "sliding_window", "heading_aware", "parent_child"], help="Stage 2/3 使用的分片策略（默认 auto 自动选优）")
@@ -746,9 +750,13 @@ async def _run_ablate(args: argparse.Namespace) -> int:
     from evaluation.ablation_dashboard import export_ablation_dashboard_html
     from evaluation.step4_experiments import run_full_step4_ablation, save_ablation_report
 
-    datasets = [x.strip() for x in (args.datasets or "short,longdoc").split(",") if x.strip()]
+    datasets = [x.strip() for x in (args.datasets or "short_lite,longdoc_hard").split(",") if x.strip()]
     report = await run_full_step4_ablation(
         datasets=datasets,
+        short_suite=args.short_suite,
+        short_lite_suite=args.short_lite_suite,
+        longdoc_suite=args.longdoc_suite,
+        longdoc_hard_suite=args.longdoc_hard_suite,
         limit=args.limit,
         concurrency=args.concurrency,
         reset_collections=args.reset,

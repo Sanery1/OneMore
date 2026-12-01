@@ -38,7 +38,7 @@ from evaluation.rerankers import (
     LLMReranker,
     LayaReranker,
 )
-from tooling.chunking import build_chunking_strategy
+from tooling.chunking import PARENT_CHILD_SCHEMA_VERSION, build_chunking_strategy
 from tooling.knowledge_base import KnowledgeBase
 from tooling.query_rewrite import execute_query_rewrite
 
@@ -77,9 +77,9 @@ STRATEGY_META: Dict[str, Dict[str, str]] = {
     },
     "D_parent_child_raw": {
         "code": "D",
-        "name": "实验 D · 父子分块裸向量（260子块检索 → 1000父块回填）",
+        "name": "实验 D · 父子分块裸向量（无冗余子块检索 → 兄弟块无缝拼接）",
         "group": "chunking",
-        "description": "Small-to-Big：用 260 字精细子块做向量匹配，命中后自动回填 1000 字完整父段落",
+        "description": "Small-to-Big 无冗余重构：仅存 260 字子块与 4 个偏移字段（省 ~75% 空间），命中后捞取兄弟块按偏移无缝拼接完整父段落",
     },
     "F_legacy_rewrite": {
         "code": "F0",
@@ -149,6 +149,14 @@ def _build_short_kb(
         chunking_strategy=chunking_name,
         collection_name=col_name,
     )
+    if (
+        not reset
+        and chunking_name == "parent_child"
+        and kb.doc_count > 0
+        and (getattr(kb._collection, "metadata", None) or {}).get("parent_child_schema") != PARENT_CHILD_SCHEMA_VERSION
+    ):
+        logger.info("检测到旧版冗余 parent_child 集合，自动重建为无冗余 %s 架构: %s", PARENT_CHILD_SCHEMA_VERSION, col_name)
+        reset = True
     if reset and kb.doc_count > 0:
         kb._client.delete_collection(col_name)
         kb = KnowledgeBase(
@@ -178,6 +186,18 @@ def _build_longdoc_kb(
         embedding_provider=provider,
         batch_size=32,
     )
+    if (
+        not reset
+        and chunking_name == "parent_child"
+        and kb.doc_count > 0
+        and (getattr(kb._collection, "metadata", None) or {}).get("parent_child_schema") != PARENT_CHILD_SCHEMA_VERSION
+    ):
+        logger.info(
+            "检测到旧版冗余长文档 parent_child 集合，自动重建为无冗余 %s 架构: %s",
+            PARENT_CHILD_SCHEMA_VERSION,
+            kb.collection_name,
+        )
+        reset = True
     if reset or kb.doc_count == 0:
         if reset:
             kb.reset_collection()
@@ -492,9 +512,13 @@ async def run_dataset_ablation(
     base_dir = pathlib.Path(chroma_base_dir)
     base_dir.mkdir(parents=True, exist_ok=True)
 
-    bge_provider = EmbeddingProvider(provider="auto", cache_size=2048)
+    # Step 4.5：禁用跨组 query 向量缓存（cache_size=0），确保 G/B/C/D 四组裸向量 P95 延迟完全公平
+    bge_provider = EmbeddingProvider(provider="auto", cache_size=0)
     if not bge_provider.is_remote:
         raise RuntimeError("运行 Step 4 消融实验需要配置 SILICONFLOW_API_KEY / RAG_EMBEDDING_API_KEY 以启用 BAAI/bge-m3")
+
+    is_longdoc = dataset_key.startswith("longdoc")
+    kb_namespace = "longdoc" if is_longdoc else "short"
 
     def _log(msg: str) -> None:
         logger.info(msg)
@@ -523,8 +547,8 @@ async def run_dataset_ablation(
         )
     else:
         local_provider = EmbeddingProvider(provider="local")
-        local_dir = base_dir / f"{dataset_key}_local"
-        if dataset_key == "longdoc":
+        local_dir = base_dir / f"{kb_namespace}_local"
+        if is_longdoc:
             kb_local = _build_longdoc_kb(
                 chroma_dir=local_dir,
                 long_docs_dir=pathlib.Path(long_docs_dir),
@@ -549,7 +573,7 @@ async def run_dataset_ablation(
             kb_local.search_async, cases, raw_hits=a0_hits, strategy="legacy",
             top_k=top_k, recall_k=recall_k, concurrency=concurrency, progress_cb=progress_cb,
         )
-        llm200 = LLMReranker(preview_char_limit=200, structured_format=False)
+        llm200 = LLMReranker(preview_char_limit=200, structured_format=False, enable_thinking=False)
         try:
             a2_sum, a2_cases = await _evaluate_reranker_on_pool(
                 llm200, cases, a_pool, top_k=top_k, concurrency=concurrency, progress_cb=progress_cb,
@@ -570,9 +594,9 @@ async def run_dataset_ablation(
     chunking_hits: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
 
     for exp_key, chunk_name in chunking_configs:
-        col_dir = base_dir / f"{dataset_key}_bge_m3_{chunk_name}"
-        _log(f"正在构建/加载向量集合: {dataset_key} / {chunk_name} (BAAI/bge-m3 1024d)...")
-        if dataset_key == "longdoc":
+        col_dir = base_dir / f"{kb_namespace}_bge_m3_{chunk_name}"
+        _log(f"正在构建/加载向量集合: {dataset_key} ({kb_namespace}) / {chunk_name} (BAAI/bge-m3 1024d)...")
+        if is_longdoc:
             kb_x = _build_longdoc_kb(
                 chroma_dir=col_dir,
                 long_docs_dir=pathlib.Path(long_docs_dir),
@@ -588,6 +612,7 @@ async def run_dataset_ablation(
                 reset=reset_collections,
             )
         chunking_kbs[chunk_name] = kb_x
+        bge_provider.clear_cache()
         sum_x, cases_x, hits_x = await _evaluate_raw_stage(
             kb_x.search_async, cases, top_k=top_k, recall_k=recall_k, concurrency=concurrency,
             progress_label=f"{dataset_key}/{exp_key}", progress_cb=progress_cb,
@@ -629,8 +654,8 @@ async def run_dataset_ablation(
     # ── 4. 实验 E（重排对比：LLM[:200] vs LLM[:800] vs BGE-Reranker vs Laya）──
     rerankers_to_run: List[Tuple[str, BaseReranker]] = []
     if include_llm_rerank and os.getenv("ANTHROPIC_API_KEY", "").strip():
-        rerankers_to_run.append(("E_llm_200", LLMReranker(preview_char_limit=200, structured_format=False)))
-        rerankers_to_run.append(("E_llm_800", LLMReranker(preview_char_limit=800, structured_format=True)))
+        rerankers_to_run.append(("E_llm_200", LLMReranker(preview_char_limit=200, structured_format=False, enable_thinking=False)))
+        rerankers_to_run.append(("E_llm_800", LLMReranker(preview_char_limit=800, structured_format=True, enable_thinking=False)))
     rerankers_to_run.append(("E_bge_rerank", DedicatedReranker()))
     if include_laya:
         rerankers_to_run.append(("E_laya", LayaReranker(backend="local")))
@@ -751,7 +776,9 @@ async def run_full_step4_ablation(
     *,
     datasets: Sequence[str] = ("short", "longdoc"),
     short_suite: str = "data/eval/suites/rag_retrieval_v1.json",
+    short_lite_suite: str = "data/eval/suites/rag_retrieval_lite_v1.json",
     longdoc_suite: str = "data/eval/suites/rag_longdoc_v1.json",
+    longdoc_hard_suite: str = "data/eval/suites/rag_longdoc_hard_v1.json",
     short_baseline_report: str = "data/eval/rag_reports/latest.json",
     longdoc_baseline_report: str = "data/eval/rag_reports/longdoc_baseline.json",
     long_docs_dir: str = "data/eval/long_docs",
@@ -766,7 +793,7 @@ async def run_full_step4_ablation(
     include_laya: bool = False,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
-    """执行 Step 4 双数据集（短卡片 + 长文档）完整消融实验并输出白皮书报告 JSON。"""
+    """执行 Step 4 / 4.5 多数据集（short / short_lite / longdoc / longdoc_hard）消融实验并输出白皮书报告 JSON。"""
     t0 = time.monotonic()
     results: Dict[str, Dict[str, Any]] = {}
     for ds in datasets:
@@ -775,6 +802,22 @@ async def run_full_step4_ablation(
                 "short",
                 suite_path=short_suite,
                 baseline_report_path=short_baseline_report,
+                chroma_base_dir=chroma_base_dir,
+                top_k=top_k,
+                recall_k=recall_k,
+                limit=limit,
+                concurrency=concurrency,
+                reset_collections=reset_collections,
+                best_chunking_override=best_chunking,
+                include_llm_rerank=include_llm_rerank,
+                include_laya=include_laya,
+                progress_cb=progress_cb,
+            )
+        elif ds == "short_lite":
+            results["short_lite"] = await run_dataset_ablation(
+                "short_lite",
+                suite_path=short_lite_suite,
+                baseline_report_path=None,
                 chroma_base_dir=chroma_base_dir,
                 top_k=top_k,
                 recall_k=recall_k,
@@ -803,8 +846,25 @@ async def run_full_step4_ablation(
                 include_laya=include_laya,
                 progress_cb=progress_cb,
             )
+        elif ds == "longdoc_hard":
+            results["longdoc_hard"] = await run_dataset_ablation(
+                "longdoc_hard",
+                suite_path=longdoc_hard_suite,
+                long_docs_dir=long_docs_dir,
+                baseline_report_path=None,
+                chroma_base_dir=chroma_base_dir,
+                top_k=top_k,
+                recall_k=recall_k,
+                limit=limit,
+                concurrency=concurrency,
+                reset_collections=reset_collections,
+                best_chunking_override=best_chunking,
+                include_llm_rerank=include_llm_rerank,
+                include_laya=include_laya,
+                progress_cb=progress_cb,
+            )
         else:
-            raise ValueError(f"未知数据集: {ds!r}，可选值: short, longdoc")
+            raise ValueError(f"未知数据集: {ds!r}，可选值: short, short_lite, longdoc, longdoc_hard")
 
     return {
         "schema_version": "step4_ablation_v1",

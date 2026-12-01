@@ -19,12 +19,14 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import hashlib
 import inspect
 import json
 import logging
 import math
 import pathlib
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -68,6 +70,8 @@ class RAGCase:
     expected_titles: List[str] = field(default_factory=list)
     expected_chunk_keywords: List[str] = field(default_factory=list)
     min_keyword_hits: int = 1
+    expected_evidence: List[str] = field(default_factory=list)
+    min_evidence_coverage: float = 0.6
     topic: Optional[str] = None
     query_type: str = "concept"
     is_negative: bool = False
@@ -75,6 +79,18 @@ class RAGCase:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any], index: int = 0) -> "RAGCase":
+        raw_ev = raw.get("expected_evidence")
+        if isinstance(raw_ev, str):
+            ev_list = [raw_ev.strip()] if raw_ev.strip() else []
+        elif isinstance(raw_ev, list):
+            ev_list = [str(x).strip() for x in raw_ev if str(x).strip()]
+        else:
+            ev_list = []
+        raw_cov = raw.get("min_evidence_coverage", 0.6)
+        try:
+            cov_val = max(0.05, min(1.0, float(raw_cov)))
+        except (TypeError, ValueError):
+            cov_val = 0.6
         return cls(
             case_id=str(raw.get("case_id") or f"rag_{index:03d}"),
             query=str(raw["query"]).strip(),
@@ -82,11 +98,97 @@ class RAGCase:
             expected_titles=[str(x) for x in (raw.get("expected_titles") or []) if str(x).strip()],
             expected_chunk_keywords=[str(x) for x in (raw.get("expected_chunk_keywords") or []) if str(x).strip()],
             min_keyword_hits=max(1, int(raw.get("min_keyword_hits", 1))),
+            expected_evidence=ev_list,
+            min_evidence_coverage=cov_val,
             topic=raw.get("topic") if raw.get("topic") else None,
             query_type=str(raw.get("query_type") or ("negative" if raw.get("is_negative") else "concept")),
             is_negative=bool(raw.get("is_negative", False)),
             notes=str(raw.get("notes") or ""),
         )
+
+
+_EVIDENCE_NORM_RE = re.compile(r"[^\u4e00-\u9fffa-zA-Z0-9]+")
+
+
+def _normalize_evidence_text(text: str) -> str:
+    """移除空白、标点与公式符号，仅保留中英文与数字字符，消除不同分片器换行/句号归一化差异。"""
+    return _EVIDENCE_NORM_RE.sub("", str(text or "")).lower()
+
+
+def compute_evidence_coverage(
+    chunk_text: str,
+    expected_evidence: Sequence[str],
+    *,
+    min_block_len: int = 6,
+) -> float:
+    """
+    免 Chunk-ID 黄金原文区间覆盖率（Evidence Span Coverage / Recall）：
+      计算单条检索切片对标准答案原文片段的连续字符覆盖比例（0.0 ~ 1.0）。
+      - 完整包含时 O(n) 走快速路径返回 1.0；
+      - 被硬切策略从中间截断时，通过 SequenceMatcher 只统计长度 >= min_block_len 的连续匹配块，
+        如实反映“只捞出一半答案”的覆盖度折损，同时屏蔽单字巧合噪音。
+    """
+    ev_norms = [_normalize_evidence_text(ev) for ev in expected_evidence]
+    ev_norms = [e for e in ev_norms if e]
+    if not ev_norms:
+        return 0.0
+    chunk_norm = _normalize_evidence_text(chunk_text)
+    if not chunk_norm:
+        return 0.0
+
+    total_len = sum(len(e) for e in ev_norms)
+    matched_len = 0
+    for ev in ev_norms:
+        if ev in chunk_norm:
+            matched_len += len(ev)
+            continue
+        threshold = min(min_block_len, len(ev))
+        # 抽屉原理无损预检：任意长度 >= 2k 的连续匹配块必然完整包含至少一个步长为 k 的对齐 k-gram
+        probe = max(1, threshold // 2)
+        if not any(ev[i : i + probe] in chunk_norm for i in range(0, len(ev) - probe + 1, probe)):
+            continue
+        sm = difflib.SequenceMatcher(None, ev, chunk_norm, autojunk=False)
+        for block in sm.get_matching_blocks():
+            if block.size >= threshold:
+                matched_len += block.size
+    return round(min(1.0, matched_len / total_len), 4)
+
+
+def compute_topk_evidence_recall(
+    docs: Sequence[Dict[str, Any]],
+    expected_evidence: Sequence[str],
+    *,
+    min_block_len: int = 6,
+) -> float:
+    """计算 Top-K 切片集合对黄金原文证据的字符级并集覆盖率（不重复计分）。"""
+    ev_norms = [_normalize_evidence_text(ev) for ev in expected_evidence]
+    ev_norms = [e for e in ev_norms if e]
+    if not ev_norms:
+        return 0.0
+    chunk_norms = [
+        _normalize_evidence_text(f"{d.get('title', '')}\n{d.get('content', '')}")
+        for d in docs
+        if isinstance(d, dict)
+    ]
+    chunk_norms = [c for c in chunk_norms if c]
+    if not chunk_norms:
+        return 0.0
+
+    total_len = sum(len(e) for e in ev_norms)
+    covered_total = 0
+    for ev in ev_norms:
+        if any(ev in cn for cn in chunk_norms):
+            covered_total += len(ev)
+            continue
+        mask = bytearray(len(ev))
+        threshold = min(min_block_len, len(ev))
+        for cn in chunk_norms:
+            sm = difflib.SequenceMatcher(None, ev, cn, autojunk=False)
+            for block in sm.get_matching_blocks():
+                if block.size >= threshold:
+                    mask[block.a : block.a + block.size] = b"\x01" * block.size
+        covered_total += sum(mask)
+    return round(min(1.0, covered_total / total_len), 4)
 
 
 def _build_target_lookup(case: RAGCase) -> Tuple[Dict[str, str], Dict[str, str], int]:
@@ -149,8 +251,14 @@ def match_doc_target(doc: Dict[str, Any], case: RAGCase) -> Optional[str]:
     if matched_canonical is None:
         return None
 
-    # 长文档段落级校验：若用例配置了 expected_chunk_keywords，校验切片正文关键词命中数
-    if case.expected_chunk_keywords:
+    # 长文档段落级校验：
+    # 1. 优先采用免 Chunk-ID 黄金原文区间覆盖率（Evidence Span Coverage），避免孤立关键词误判与切碎蹭分；
+    # 2. 若旧测试集未配置 expected_evidence，则兼容沿用 expected_chunk_keywords 校验。
+    if case.expected_evidence:
+        cov = compute_evidence_coverage(f"{title}\n{doc.get('content', '')}", case.expected_evidence)
+        if cov < case.min_evidence_coverage:
+            return None
+    elif case.expected_chunk_keywords:
         content = f"{title}\n{doc.get('content', '')}".lower()
         hits = sum(1 for kw in case.expected_chunk_keywords if kw.lower() in content)
         if hits < min(case.min_keyword_hits, len(case.expected_chunk_keywords)):
@@ -245,6 +353,18 @@ def compute_ranking_metrics(
     relevant_count = sum(1 for t in per_pos_target if t is not None)
     context_precision = round(relevant_count / len(sliced), 4) if sliced else 0.0
 
+    evidence_recall_k: Optional[float] = None
+    top1_evidence_cov: Optional[float] = None
+    if case.expected_evidence:
+        evidence_recall_k = compute_topk_evidence_recall(sliced, case.expected_evidence)
+        if sliced and isinstance(sliced[0], dict):
+            top1_evidence_cov = compute_evidence_coverage(
+                f"{sliced[0].get('title', '')}\n{sliced[0].get('content', '')}",
+                case.expected_evidence,
+            )
+        else:
+            top1_evidence_cov = 0.0
+
     return {
         "is_negative": False,
         "result_count": len(sliced),
@@ -256,6 +376,8 @@ def compute_ranking_metrics(
         "mrr": mrr,
         "ndcg_at_k": ndcg_k,
         "context_precision": context_precision,
+        "evidence_recall_at_k": evidence_recall_k,
+        "top1_evidence_coverage": top1_evidence_cov,
         "topic_isolation": topic_isolation,
         "matched_targets": unique_hits_at_k,
         "first_hit_rank": first_hit_rank,
@@ -790,6 +912,16 @@ def _aggregate_stage_metrics(
         for m in (*pos_metrics, *neg_metrics)
         if m.get("topic_isolation") is not None
     ]
+    ev_recall_vals = [
+        float(m["evidence_recall_at_k"])
+        for m in pos_metrics
+        if m.get("evidence_recall_at_k") is not None
+    ]
+    top1_ev_vals = [
+        float(m["top1_evidence_coverage"])
+        for m in pos_metrics
+        if m.get("top1_evidence_coverage") is not None
+    ]
 
     return {
         "positive_count": len(pos_metrics),
@@ -802,6 +934,8 @@ def _aggregate_stage_metrics(
         "mrr": _mean([m.get("mrr", 0.0) for m in pos_metrics]),
         "ndcg_at_k": _mean([m.get("ndcg_at_k", 0.0) for m in pos_metrics]),
         "context_precision": _mean([m.get("context_precision", 0.0) for m in pos_metrics]),
+        "evidence_recall_at_k": _mean(ev_recall_vals) if ev_recall_vals else None,
+        "top1_evidence_coverage": _mean(top1_ev_vals) if top1_ev_vals else None,
         "topic_isolation_rate": _mean(iso_vals) if iso_vals else None,
         "negative_rejection_rate": (
             _mean([1.0 if m.get("negative_rejected") else 0.0 for m in neg_metrics])

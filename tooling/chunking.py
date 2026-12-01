@@ -5,7 +5,7 @@
   - A (`baseline_500`)   : 固定 500 字按句号硬切、无重叠（Step 2 Before 基线，兼容既有单测）
   - B (`sliding_window`) : 中英文句边界切分 + 80~100 字滑动重叠（Overlap）+ 表格块保护
   - C (`heading_aware`)  : 识别 Markdown / 中文章节标题层级，把完整章节路径拼入每个切片头部
-  - D (`parent_child`)   : Small-to-Big 父子分块（260 字精细子块做向量检索，命中后回填 1000 字完整父段落）
+  - D (`parent_child`)   : Small-to-Big 无冗余父子分块（260 字精细子块做向量检索，仅存子块正文与 4 个轻量偏移字段，命中后批量捞取兄弟子块按偏移无缝拼接还原完整父段落）
 """
 from __future__ import annotations
 
@@ -13,16 +13,19 @@ import os
 import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 _MD_HEADING_RE = re.compile(r"^(#{1,4})\s+(.+?)\s*$")
 _CN_CHAPTER_RE = re.compile(
     r"^(第[一二三四五六七八九十百千0-9]+[章节篇部讲]\s*.*|专栏\s*[\d.]+[：:].*|[\d]+(?:\.[\d]+){1,3}\s+\S.*)$"
 )
 _TABLE_BLOCK_RE = re.compile(r"(<table\b[^>]*>.*?</table>)", re.IGNORECASE | re.DOTALL)
+_TR_BLOCK_RE = re.compile(r"<tr\b[^>]*>.*?</tr>", re.IGNORECASE | re.DOTALL)
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;\n])")
+_CONTIGUOUS_SENT_RE = re.compile(r"[^。！？!?；;\n]*[。！？!?；;\n]+\s*|[^。！？!?；;\n]+")
 
 DEFAULT_CHUNKING_STRATEGY = "baseline_500"
+PARENT_CHILD_SCHEMA_VERSION = "sibling_stitch_v2"
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,9 @@ class ChunkItem:
     heading_path: str = ""
     parent_id: str = ""
     parent_content: str = ""
+    child_index: int = 0
+    prefix_len: int = 0
+    overlap_chars: int = 0
     strategy: str = DEFAULT_CHUNKING_STRATEGY
 
 
@@ -288,11 +294,125 @@ class HeadingAwareChunker(ChunkingStrategy):
         ]
 
 
+def _split_contiguous_spans(text: str, max_unit_len: int) -> List[Tuple[int, int]]:
+    """
+    将文本无损划分为连续不重叠区间 `[(start, end), ...]`，尽量对齐句边界与表格边界，
+    用于 `parent_child` 无冗余兄弟子块偏移量无缝拼接。
+    """
+    n = len(text)
+    if n == 0:
+        return []
+    max_len = max(1, int(max_unit_len))
+    spans: List[Tuple[int, int]] = []
+
+    def _emit_plain(s: int, e: int) -> None:
+        if s >= e:
+            return
+        seg = text[s:e]
+        for m in _CONTIGUOUS_SENT_RE.finditer(seg):
+            ms, me = s + m.start(), s + m.end()
+            if me - ms <= max_len:
+                spans.append((ms, me))
+            else:
+                for p in range(ms, me, max_len):
+                    spans.append((p, min(me, p + max_len)))
+
+    pos = 0
+    for tm in _TABLE_BLOCK_RE.finditer(text):
+        ts, te = tm.start(), tm.end()
+        if ts > pos:
+            _emit_plain(pos, ts)
+        if te - ts <= int(max_len * 1.4):
+            spans.append((ts, te))
+        else:
+            tpos = ts
+            for rm in _TR_BLOCK_RE.finditer(text, ts, te):
+                rs, re_ = rm.start(), rm.end()
+                if rs > tpos:
+                    for p in range(tpos, rs, max_len):
+                        spans.append((p, min(rs, p + max_len)))
+                if re_ - rs <= max_len:
+                    spans.append((rs, re_))
+                else:
+                    for p in range(rs, re_, max_len):
+                        spans.append((p, min(re_, p + max_len)))
+                tpos = re_
+            if tpos < te:
+                for p in range(tpos, te, max_len):
+                    spans.append((p, min(te, p + max_len)))
+        pos = te
+
+    if pos < n:
+        _emit_plain(pos, n)
+    return spans
+
+
+def _pack_contiguous_spans(
+    spans: Sequence[Tuple[int, int]],
+    *,
+    chunk_size: int,
+    overlap: int,
+) -> List[Tuple[int, int, int]]:
+    """
+    将连续区间打包为 `[(start, end, overlap_chars), ...]`：
+      - 第 0 块 `overlap_chars == 0`；
+      - 第 k 块 `overlap_chars == prev_end - start`，按偏移剥离后逐字符无损还原原父段落。
+    """
+    if not spans:
+        return []
+    out: List[Tuple[int, int, int]] = []
+    i = 0
+    total = len(spans)
+    prev_start = -1
+    prev_end = 0
+
+    while i < total:
+        next_span_len = spans[i][1] - spans[i][0]
+        if not out:
+            c_start = spans[i][0]
+            ov_chars = 0
+        else:
+            eff_ov = min(overlap, max(0, chunk_size - next_span_len))
+            c_start = prev_end
+            if eff_ov > 0:
+                best_boundary: Optional[int] = None
+                for j in range(i - 1, -1, -1):
+                    cand = spans[j][0]
+                    if cand <= prev_start:
+                        break
+                    if prev_end - cand <= eff_ov:
+                        best_boundary = cand
+                    else:
+                        break
+                if best_boundary is not None:
+                    c_start = best_boundary
+                else:
+                    char_cand = max(prev_start + 1, prev_end - eff_ov)
+                    if char_cand < prev_end:
+                        c_start = char_cand
+            ov_chars = prev_end - c_start
+
+        c_end = spans[i][1]
+        i += 1
+        while i < total and (spans[i][1] - c_start) <= chunk_size:
+            c_end = spans[i][1]
+            i += 1
+
+        out.append((c_start, c_end, ov_chars))
+        prev_start = c_start
+        prev_end = c_end
+
+    return out
+
+
 class ParentChildChunker(ChunkingStrategy):
     """
-    方案 D（父子分块 Small-to-Big）：
-      - 子块（260 字 + 50 字重叠，带章节路径）写入向量索引，提高局部精准匹配；
-      - 父块（1000 字结构感知完整段落）存于 metadata，命中子块后按 parent_id 去重并回填完整父段落给重排和 Agent。
+    方案 D（无冗余父子分块 Small-to-Big / Sibling Stitching）：
+      - 父块沿用「标题小节优先 + 超长小节 1000 字封顶安全阀」原则，避免单节上万字撑爆重排与上下文；
+      - 数据库仅存子块正文（260 字 + 50 字重叠，带章节路径）与 4 个轻量偏移字段
+        （`parent_id` / `child_index` / `prefix_len` / `overlap_chars`），不再冗余保存 `parent_content`（省 ~75% 空间）；
+      - 检索命中子块后按 `parent_id` 批量捞取兄弟子块，按 `child_index` 排序并剥离章节前缀与 `overlap_chars`，
+        零重复、零缺字还原完整父段落。
     """
 
     name = "parent_child"
@@ -324,26 +444,33 @@ class ParentChildChunker(ChunkingStrategy):
                 units, chunk_size=parent_budget, overlap=min(self.parent_overlap, parent_budget // 3)
             )
             for p_body in packed_parents:
-                parent_records.append((heading_path, prefix, p_body))
+                p_clean = p_body.strip()
+                if p_clean:
+                    parent_records.append((heading_path, prefix, p_clean))
 
-        temp_items: List[Tuple[str, str, str, str]] = []  # (child_content, heading_path, parent_id, parent_full)
+        # (child_text, heading_path, parent_id, child_index, prefix_len, overlap_chars)
+        temp_items: List[Tuple[str, str, str, int, int, int]] = []
         for p_idx, (heading_path, prefix, p_body) in enumerate(parent_records):
             parent_id = f"{doc_key}:p{p_idx}"
+            prefix_len = len(prefix)
             parent_full = f"{prefix}{p_body}"
             if len(parent_full) <= self.child_chunk_size:
-                temp_items.append((parent_full, heading_path, parent_id, parent_full))
+                temp_items.append((parent_full, heading_path, parent_id, 0, prefix_len, 0))
                 continue
 
-            child_budget = max(80, self.child_chunk_size - len(prefix))
-            child_units = _split_sentences_preserve_tables(p_body, max_unit_len=child_budget)
-            packed_children = _pack_units_with_overlap(
-                child_units, chunk_size=child_budget, overlap=min(self.child_overlap, child_budget // 3)
+            child_budget = max(80, self.child_chunk_size - prefix_len)
+            spans = _split_contiguous_spans(p_body, max_unit_len=child_budget)
+            packed_spans = _pack_contiguous_spans(
+                spans,
+                chunk_size=child_budget,
+                overlap=min(self.child_overlap, child_budget // 3),
             )
-            if not packed_children:
-                temp_items.append((parent_full[: self.child_chunk_size], heading_path, parent_id, parent_full))
+            if not packed_spans:
+                temp_items.append((parent_full, heading_path, parent_id, 0, prefix_len, 0))
                 continue
-            for c_body in packed_children:
-                temp_items.append((f"{prefix}{c_body}", heading_path, parent_id, parent_full))
+            for c_idx, (c_start, c_end, ov_chars) in enumerate(packed_spans):
+                c_body = p_body[c_start:c_end]
+                temp_items.append((f"{prefix}{c_body}", heading_path, parent_id, c_idx, prefix_len, ov_chars))
 
         total = len(temp_items)
         return [
@@ -353,10 +480,13 @@ class ParentChildChunker(ChunkingStrategy):
                 total_chunks=total,
                 heading_path=heading_path,
                 parent_id=parent_id,
-                parent_content=parent_full,
+                parent_content="",
+                child_index=child_idx,
+                prefix_len=prefix_len,
+                overlap_chars=ov_chars,
                 strategy=self.name,
             )
-            for idx, (child_text, heading_path, parent_id, parent_full) in enumerate(temp_items)
+            for idx, (child_text, heading_path, parent_id, child_idx, prefix_len, ov_chars) in enumerate(temp_items)
         ]
 
 
@@ -394,12 +524,101 @@ def build_chunking_strategy(name: Optional[str] = None, **kwargs: Any) -> Chunki
     )
 
 
-def expand_parent_chunks(items: Sequence[Dict[str, Any]], *, top_k: Optional[int] = None) -> List[Dict[str, Any]]:
+def stitch_parent_children(siblings: Sequence[Dict[str, Any]]) -> str:
     """
-    Small-to-Big 父子回填：
-      - 若命中的切片携带 `parent_id` 与 `parent_content`，按 `parent_id` 去重保留最高分，
-        将展示与重排正文替换为完整 `parent_content`，并在 `matched_child_content` 中保留命中子块摘要。
-      - 非 parent_child 策略的切片原样透传。
+    将同一 `parent_id` 下的全部兄弟子块按 `child_index` 排序后，剥离重复章节前缀（`prefix_len`）
+    与相邻块重叠字符（`overlap_chars`），零重复、零缺字还原完整父段落。
+    """
+    if not siblings:
+        return ""
+
+    by_idx: Dict[int, Dict[str, Any]] = {}
+    for row in siblings:
+        if not isinstance(row, dict):
+            continue
+        c_idx = int(row.get("child_index", row.get("chunk", 0)) or 0)
+        if c_idx not in by_idx:
+            by_idx[c_idx] = row
+
+    ordered_keys = sorted(by_idx.keys())
+    if not ordered_keys:
+        return ""
+
+    first = by_idx[ordered_keys[0]]
+    first_text = str(first.get("content") or "")
+    first_prefix_len = max(0, min(len(first_text), int(first.get("prefix_len") or 0)))
+    prefix = first_text[:first_prefix_len]
+    parts: List[str] = [prefix] if prefix else []
+
+    prev_c_idx: Optional[int] = None
+    for pos, c_idx in enumerate(ordered_keys):
+        row = by_idx[c_idx]
+        text = str(row.get("content") or "")
+        p_len = max(0, min(len(text), int(row.get("prefix_len") or 0)))
+        body = text[p_len:]
+        if pos == 0:
+            parts.append(body)
+        elif prev_c_idx is not None and c_idx == prev_c_idx + 1:
+            ov = max(0, min(len(body), int(row.get("overlap_chars") or 0)))
+            parts.append(body[ov:])
+        else:
+            # 异常缺块兜底：不按前块偏移裁切，防止丢字
+            if parts and body and not parts[-1].endswith("\n"):
+                parts.append("\n")
+            parts.append(body)
+        prev_c_idx = c_idx
+
+    return "".join(parts)
+
+
+def fetch_parent_siblings_from_collection(
+    collection: Any,
+    parent_ids: Sequence[str],
+) -> Dict[str, List[Dict[str, Any]]]:
+    """
+    通过 ChromaDB `collection.get(where={"parent_id": {"$in": ...}})` 一次批量捞回指定父块的全部兄弟子块。
+    """
+    unique_pids = list(dict.fromkeys(str(p).strip() for p in parent_ids if str(p or "").strip()))
+    if not unique_pids or collection is None or not hasattr(collection, "get"):
+        return {}
+
+    where_filter: Dict[str, Any] = (
+        {"parent_id": unique_pids[0]}
+        if len(unique_pids) == 1
+        else {"parent_id": {"$in": unique_pids}}
+    )
+    res = collection.get(where=where_filter, include=["documents", "metadatas"])
+    docs = (res or {}).get("documents") or []
+    metas = (res or {}).get("metadatas") or []
+
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+    for doc, meta in zip(docs, metas):
+        m = meta or {}
+        pid = str(m.get("parent_id") or "").strip()
+        if not pid:
+            continue
+        grouped.setdefault(pid, []).append({
+            "content": str(doc or ""),
+            "child_index": int(m.get("child_index", m.get("chunk_index", 0)) or 0),
+            "prefix_len": int(m.get("prefix_len") or 0),
+            "overlap_chars": int(m.get("overlap_chars") or 0),
+        })
+    return grouped
+
+
+def expand_parent_chunks(
+    items: Sequence[Dict[str, Any]],
+    *,
+    top_k: Optional[int] = None,
+    sibling_fetcher: Optional[Callable[[Sequence[str]], Dict[str, List[Dict[str, Any]]]]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Small-to-Big 父子回填（支持无冗余 Sibling Stitching + 兼容旧版 `parent_content`）：
+      1. 对携带 `parent_id` 的命中切片按 `parent_id` 去重并保留最高分；
+      2. 若未冗余携带 `parent_content` 且提供 `sibling_fetcher`，对截断后保留的 Top-K 父块
+         批量捞取兄弟子块并按 `(child_index, prefix_len, overlap_chars)` 无缝拼接还原完整父段落；
+      3. 若携带旧版 `parent_content`，直接回填并剔除冗余字段；
+      4. 非 parent_child 策略的切片原样透传。
     """
     out: List[Dict[str, Any]] = []
     seen_parents: Dict[str, int] = {}
@@ -408,8 +627,7 @@ def expand_parent_chunks(items: Sequence[Dict[str, Any]], *, top_k: Optional[int
         if not isinstance(item, dict):
             continue
         parent_id = str(item.get("parent_id") or "").strip()
-        parent_content = str(item.get("parent_content") or "")
-        if parent_id and parent_content:
+        if parent_id:
             if parent_id in seen_parents:
                 existing_idx = seen_parents[parent_id]
                 prev_score = float(out[existing_idx].get("score") or 0.0)
@@ -420,13 +638,40 @@ def expand_parent_chunks(items: Sequence[Dict[str, Any]], *, top_k: Optional[int
                 continue
             cloned = dict(item)
             cloned["matched_child_content"] = str(item.get("content") or "")[:200]
-            cloned["content"] = parent_content
-            cloned.pop("parent_content", None)
+            legacy_parent = str(cloned.pop("parent_content", "") or "")
+            if legacy_parent:
+                cloned["content"] = legacy_parent
+                cloned["_parent_resolved"] = True
             seen_parents[parent_id] = len(out)
             out.append(cloned)
         else:
             out.append(dict(item))
 
     if top_k is not None and top_k > 0:
-        return out[:top_k]
+        out = out[:top_k]
+
+    # 对 Top-K 中尚未展开的 parent_id 一次性批量捞取兄弟子块拼接
+    need_pids: List[str] = [
+        str(row["parent_id"])
+        for row in out
+        if row.get("parent_id") and not row.get("_parent_resolved")
+    ]
+    siblings_map: Dict[str, List[Dict[str, Any]]] = {}
+    if need_pids and sibling_fetcher is not None:
+        siblings_map = sibling_fetcher(need_pids) or {}
+
+    for row in out:
+        resolved = bool(row.pop("_parent_resolved", False))
+        pid = str(row.get("parent_id") or "").strip()
+        if pid and not resolved:
+            sibs = siblings_map.get(pid)
+            if sibs:
+                stitched = stitch_parent_children(sibs)
+                if stitched:
+                    row["content"] = stitched
+        # 清理仅用于拼接的内部偏移元数据，保持返回字段简洁
+        row.pop("child_index", None)
+        row.pop("prefix_len", None)
+        row.pop("overlap_chars", None)
+
     return out

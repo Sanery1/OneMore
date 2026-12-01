@@ -33,12 +33,21 @@ from evaluation.ablation_dashboard import (
     export_ablation_dashboard_html,
     render_ablation_dashboard_html,
 )
-from evaluation.rerankers import RerankResult
+from evaluation.rerankers import LLMReranker, RerankResult
 from evaluation.step4_experiments import _compute_saved_cases
-from evaluation.rag_evaluator import RAGCase
+from evaluation.rag_evaluator import (
+    RAGCase,
+    compute_evidence_coverage,
+    compute_ranking_metrics,
+    compute_topk_evidence_recall,
+    load_rag_suite,
+    match_doc_target,
+)
 from tooling.chunking import (
     build_chunking_strategy,
     expand_parent_chunks,
+    fetch_parent_siblings_from_collection,
+    stitch_parent_children,
 )
 from tooling.knowledge_base import KnowledgeBase
 from tooling.query_rewrite import execute_query_rewrite, parse_rewrite_output
@@ -111,6 +120,12 @@ def test_embedding_provider_batches_normalizes_retries_and_caches():
         assert cached == [vecs[0], vecs[2]]
         assert calls["count"] == calls_after_first
 
+        # 清空缓存后重新打网络（消除消融实验跨组延迟偏差）
+        provider.clear_cache()
+        refetched = provider.embed_texts(["深蹲"])
+        assert refetched == [vecs[0]]
+        assert calls["count"] > calls_after_first
+
         adapter = ChromaEmbeddingAdapter(provider)
         assert adapter.default_space() == "cosine"
         assert adapter.is_legacy() is False
@@ -152,18 +167,76 @@ def test_all_four_chunking_strategies_and_parent_child_expansion():
     ).chunk(sample_doc, title="基础肌动学", document_id="kin_book")
     assert len(c_pc) >= 2
     assert all(c.parent_id.startswith("kin_book:p") for c in c_pc)
-    assert all(len(c.parent_content) >= len(c.content) for c in c_pc)
+    # Step 4.5 无冗余重构：不再在子块元数据中冗余保存 parent_content
+    assert all(c.parent_content == "" for c in c_pc)
 
-    # 模拟同一父块命中两个子块：按 parent_id 去重保留最高分，并回填完整 parent_content
+    # 验证同一 parent_id 下所有兄弟子块按 (child_index, prefix_len, overlap_chars) 无缝拼接，零重复零缺字
+    first_pid = c_pc[0].parent_id
+    pid_siblings = [c for c in c_pc if c.parent_id == first_pid]
+    assert len(pid_siblings) >= 2
+    assert [c.child_index for c in pid_siblings] == list(range(len(pid_siblings)))
+    assert pid_siblings[0].overlap_chars == 0
+    stitched = stitch_parent_children([
+        {
+            "content": c.content,
+            "child_index": c.child_index,
+            "prefix_len": c.prefix_len,
+            "overlap_chars": c.overlap_chars,
+        }
+        for c in reversed(pid_siblings)  # 故意乱序输入验证按 child_index 严格还原
+    ])
+    assert stitched.startswith("【章节】")
+    assert len(stitched) > len(pid_siblings[0].content)
+    # 章节前缀只出现一次（无重复拼接）
+    assert stitched.count("【章节】") == 1
+    # 最后一个子块结尾文字完整保留（无缺字）
+    tail_body = pid_siblings[-1].content[pid_siblings[-1].prefix_len :]
+    assert stitched.endswith(tail_body)
+
+    # 模拟通过 Chroma collection.get(where={"parent_id": ...}) 批量捞回兄弟块拼接
+    class _FakeSiblingCol:
+        def get(self, where=None, include=None):
+            target_pids = set()
+            if isinstance(where, dict) and "parent_id" in where:
+                val = where["parent_id"]
+                if isinstance(val, dict) and "$in" in val:
+                    target_pids.update(val["$in"])
+                else:
+                    target_pids.add(val)
+            docs, metas = [], []
+            for c in c_pc:
+                if c.parent_id in target_pids:
+                    docs.append(c.content)
+                    metas.append({
+                        "parent_id": c.parent_id,
+                        "child_index": c.child_index,
+                        "prefix_len": c.prefix_len,
+                        "overlap_chars": c.overlap_chars,
+                    })
+            return {"documents": docs, "metadatas": metas}
+
+    fake_col = _FakeSiblingCol()
     raw_hits = [
-        {"title": "基础肌动学", "content": c_pc[0].content, "score": 0.71, "parent_id": c_pc[0].parent_id, "parent_content": c_pc[0].parent_content},
-        {"title": "基础肌动学", "content": c_pc[1].content, "score": 0.89, "parent_id": c_pc[0].parent_id, "parent_content": c_pc[0].parent_content},
+        {"title": "基础肌动学", "content": pid_siblings[0].content, "score": 0.71, "parent_id": first_pid, "child_index": 0, "prefix_len": pid_siblings[0].prefix_len, "overlap_chars": 0},
+        {"title": "基础肌动学", "content": pid_siblings[1].content, "score": 0.89, "parent_id": first_pid, "child_index": 1, "prefix_len": pid_siblings[1].prefix_len, "overlap_chars": pid_siblings[1].overlap_chars},
     ]
-    expanded = expand_parent_chunks(raw_hits, top_k=5)
+    expanded = expand_parent_chunks(
+        raw_hits,
+        top_k=5,
+        sibling_fetcher=lambda pids: fetch_parent_siblings_from_collection(fake_col, pids),
+    )
     assert len(expanded) == 1
     assert expanded[0]["score"] == 0.89
-    assert expanded[0]["content"] == c_pc[0].parent_content
+    assert expanded[0]["content"] == stitched
     assert "parent_content" not in expanded[0]
+    assert "overlap_chars" not in expanded[0]
+
+    # 兼容旧版携带 parent_content 的集合记录
+    legacy_expanded = expand_parent_chunks([
+        {"title": "旧版", "content": "子块", "score": 0.8, "parent_id": "old:p0", "parent_content": "完整旧版父段"}
+    ])
+    assert legacy_expanded[0]["content"] == "完整旧版父段"
+    assert "parent_content" not in legacy_expanded[0]
 
 
 def test_knowledge_base_query_falls_back_to_isolated_local_collection():
@@ -357,3 +430,96 @@ def test_saved_cases_and_ablation_dashboard_html(tmp_path: pathlib.Path):
     assert "<\\/script>" in text
     assert "EchoMind" in text
     assert "EchoMind" in render_ablation_dashboard_html(None, mode="online")
+
+
+@pytest.mark.asyncio
+async def test_llm_reranker_disables_thinking_by_default():
+    captured_kwargs = {}
+
+    async def _fake_create(**kwargs):
+        captured_kwargs.update(kwargs)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="[1, 0]")],
+            stop_reason="end_turn",
+            usage=SimpleNamespace(input_tokens=50, output_tokens=8),
+        )
+
+    fake_client = SimpleNamespace(messages=SimpleNamespace(create=_fake_create))
+    rr = LLMReranker(client=fake_client, model="deepseek-flash", preview_char_limit=800, structured_format=True)
+    assert rr.enable_thinking is False
+
+    res = await rr.rerank(
+        "深蹲膝盖痛",
+        [{"title": "A", "content": "内容A"}, {"title": "B", "content": "内容B"}],
+        top_k=2,
+    )
+    assert res.reranked is True
+    assert res.order == [1, 0]
+    assert captured_kwargs.get("extra_body", {}).get("thinking") == {"type": "disabled"}
+
+
+def test_step4_5_lite_and_hard_suites_load_cleanly():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    lite_name, _, lite_cases = load_rag_suite(root / "data/eval/suites/rag_retrieval_lite_v1.json")
+    assert lite_name == "rag_retrieval_lite_v1"
+    assert 30 <= len(lite_cases) <= 40
+    lite_docs = {d for c in lite_cases for d in c.expected_doc_ids}
+    assert len(lite_docs) == 27  # 仍 100% 覆盖全部 27 张短卡片
+    assert sum(1 for c in lite_cases if c.is_negative) >= 5
+
+    hard_name, _, hard_cases = load_rag_suite(root / "data/eval/suites/rag_longdoc_hard_v1.json")
+    assert hard_name == "rag_longdoc_hard_v1"
+    assert 20 <= len(hard_cases) <= 30
+    pos_hard = [c for c in hard_cases if not c.is_negative]
+    neg_hard = [c for c in hard_cases if c.is_negative]
+    assert len(pos_hard) >= 20
+    assert len(neg_hard) >= 3
+    assert all(c.expected_evidence and c.min_evidence_coverage >= 0.5 for c in pos_hard)
+
+
+def test_evidence_span_coverage_detects_truncation_and_is_chunk_id_agnostic():
+    ev = [
+        "完整的髌骨为股四头肌创造了一个2英寸的内部力臂。",
+        "在没有髌骨的情况下，股四头肌的内部力臂减少到1.5英寸，伸膝力矩减少到了375磅·英寸。",
+    ]
+    case = RAGCase(
+        case_id="EV_1",
+        query="髌骨拿掉后劲儿掉多少",
+        expected_doc_ids=["基础肌动学"],
+        expected_titles=["基础肌动学"],
+        expected_evidence=ev,
+        min_evidence_coverage=0.6,
+    )
+    # 完整片段（即便换行/标点与原句略有差异）应得到 1.0 覆盖率并命中
+    full_doc = {
+        "title": "基础肌动学",
+        "document_id": "基础肌动学",
+        "content": "完整的髌骨为股四头肌创造了一个2英寸的内部力臂\n在没有髌骨的情况下，股四头肌的内部力臂减少到1.5英寸，伸膝力矩减少到了375磅·英寸。",
+    }
+    assert compute_evidence_coverage(full_doc["content"], ev) == 1.0
+    assert match_doc_target(full_doc, case) is not None
+
+    # 硬切截断只保留前半句（< 60% 覆盖）应如实判未完整命中，防止切碎蹭分
+    half_doc = {
+        "title": "基础肌动学",
+        "document_id": "基础肌动学",
+        "content": "完整的髌骨为股四头肌创造了一个2英寸的内部力臂。",
+    }
+    cov_half = compute_evidence_coverage(half_doc["content"], ev)
+    assert 0.3 < cov_half < 0.55
+    assert match_doc_target(half_doc, case) is None
+
+    # Top-K 两块拼齐前后半句时，Top-K 并集覆盖率应为 1.0
+    other_half = {
+        "title": "基础肌动学",
+        "document_id": "基础肌动学",
+        "content": "在没有髌骨的情况下，股四头肌的内部力臂减少到1.5英寸，伸膝力矩减少到了375磅·英寸。",
+    }
+    assert compute_topk_evidence_recall([half_doc, other_half], ev) == 1.0
+    m = compute_ranking_metrics([half_doc, full_doc], case, top_k=2)
+    assert m["hit_at_1"] == 0.0
+    assert m["hit_at_3"] == 1.0
+    assert m["evidence_recall_at_k"] == 1.0
+    assert m["top1_evidence_coverage"] == cov_half
+
+

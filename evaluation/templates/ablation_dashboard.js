@@ -12,8 +12,10 @@ const METRIC_SERIES = [
 ];
 
 const DATASET_LABELS = {
-  short: "27 条短卡片金标集（91 题）",
-  longdoc: "50 万字训练/营养长文档（50 题）",
+  short: "27 条短卡片全量集（91 题）",
+  short_lite: "27 条短卡片精简集（Lite）",
+  longdoc: "50 万字长文档标准集（50 题）",
+  longdoc_hard: "50 万字长文档口语难题集（Hard Set）",
 };
 
 const SAVED_STAGE_LABELS = {
