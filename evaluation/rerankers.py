@@ -22,7 +22,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 
@@ -453,6 +453,7 @@ class DedicatedReranker(BaseReranker):
         base_url: Optional[str] = None,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
+        instruction: Optional[str] = None,
         max_doc_chars: Optional[int] = 1600,
         timeout_s: float = 25.0,
         max_retries: int = 2,
@@ -467,6 +468,11 @@ class DedicatedReranker(BaseReranker):
             else (os.getenv("RERANK_API_KEY", "").strip() or os.getenv("SILICONFLOW_API_KEY", "").strip())
         )
         self.model = (model or os.getenv("RERANK_MODEL") or "BAAI/bge-reranker-v2-m3").strip()
+        self.instruction = (
+            instruction.strip()
+            if instruction is not None
+            else os.getenv("RERANK_INSTRUCTION", "").strip()
+        )
         self.max_doc_chars = max_doc_chars
         self.timeout_s = timeout_s
         self.max_retries = max_retries
@@ -553,13 +559,15 @@ class DedicatedReranker(BaseReranker):
                 )
 
             documents = [_doc_to_text(doc, max_chars=self.max_doc_chars) for doc in items]
-            payload = {
+            payload: Dict[str, Any] = {
                 "model": self.model,
                 "query": query,
                 "documents": documents,
                 "top_n": min(top_k, len(items)),
                 "return_documents": False,
             }
+            if self.instruction:
+                payload["instruction"] = self.instruction
             headers = {
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
@@ -568,9 +576,22 @@ class DedicatedReranker(BaseReranker):
             last_error: Optional[Exception] = None
             data: Optional[Dict[str, Any]] = None
             client = self._get_client()
+            dropped_optional = False
             for attempt in range(self.max_retries + 1):
                 try:
                     resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=self.timeout_s)
+                    # 兼容部分严格校验字段的网关（如不支持 return_documents / instruction 时自动剥离重试一次）
+                    if resp.status_code == 400 and not dropped_optional and (
+                        "instruction" in payload or "return_documents" in payload
+                    ):
+                        dropped_optional = True
+                        payload = {
+                            "model": self.model,
+                            "query": query,
+                            "documents": documents,
+                            "top_n": min(top_k, len(items)),
+                        }
+                        continue
                     if resp.status_code in {408, 429, 500, 502, 503, 504} and attempt < self.max_retries:
                         await asyncio.sleep(0.5 * (attempt + 1))
                         continue
@@ -1341,6 +1362,404 @@ class LayaReranker(BaseReranker):
                     "nouls_by_idx": nouls_by_idx,
                 },
             )
+
+
+# ── 5. SOTA 双路查询增强重排 & 置信度门控两级级联重排 ─────────────────────────────
+
+
+def _extract_scores_by_idx(res: RerankResult, candidate_count: int) -> Dict[int, float]:
+    """从 RerankResult 中提取按原始候选下标映射的相关性分（0~1）。"""
+    out: Dict[int, float] = {}
+    raw_map = (res.extra or {}).get("scores_by_idx")
+    if isinstance(raw_map, dict):
+        for k, v in raw_map.items():
+            try:
+                idx = int(k)
+                if 0 <= idx < candidate_count:
+                    out[idx] = float(v)
+            except (TypeError, ValueError):
+                continue
+    if len(out) < len(res.order):
+        for pos, orig_idx in enumerate(res.order):
+            if 0 <= orig_idx < candidate_count and orig_idx not in out and pos < len(res.docs):
+                sc = res.docs[pos].get("rerank_score")
+                if isinstance(sc, (int, float)) and not isinstance(sc, bool):
+                    out[orig_idx] = float(sc)
+    return out
+
+
+class QueryAugmentedReranker(BaseReranker):
+    """
+    双路查询增强精排器（Query-Augmented Dual Reranker）：
+      复用 Stage 2 异构改写产出的专业术语映射（`terminology`），与原始 Query 并行打分融合：
+        1. 原始 Query 打分 S_orig（守住原意与负样本校准底线）；
+        2. 增强 Query（原始 Query + 专业术语）并行打分 S_aug（弥合“小翅膀 → 翼状肩胛”类词汇鸿沟）；
+        3. 凸组合融合 S = orig_weight * S_orig + (1 - orig_weight) * S_aug；
+        4. 绝不直接输入 HyDE 假设答案以杜绝幻觉漂移；增强路失败时优雅回退 S_orig。
+    """
+
+    name = "dual_rerank"
+
+    def __init__(
+        self,
+        inner: BaseReranker,
+        *,
+        query_augment_fn: Optional[Callable[[str], Optional[str]]] = None,
+        orig_weight: float = 0.40,
+        name: Optional[str] = None,
+        owns_inner: bool = False,
+    ) -> None:
+        self.inner = inner
+        self.query_augment_fn = query_augment_fn
+        self.orig_weight = max(0.0, min(1.0, float(orig_weight)))
+        self.name = name or f"{inner.name}_dual"
+        self.model = f"{inner.model} (dual-query)"
+        self._owns_inner = owns_inner
+
+    async def aclose(self) -> None:
+        if self._owns_inner:
+            await self.inner.aclose()
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: Sequence[Dict[str, Any]],
+        top_k: int = 5,
+        *,
+        terminology_query: Optional[str] = None,
+    ) -> RerankResult:
+        items = list(candidates)
+        if not items:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=[],
+                order=[],
+                reranked=False,
+                latency_ms=0.0,
+            )
+
+        term = (terminology_query or "").strip()
+        if not term and self.query_augment_fn is not None:
+            term = str(self.query_augment_fn(query) or "").strip()
+
+        # 无有效术语改写或与原句一致时直接透传单路精排
+        if not term or term == query.strip():
+            res = await self.inner.rerank(query, items, top_k=top_k)
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=res.docs,
+                order=res.order,
+                reranked=res.reranked,
+                latency_ms=res.latency_ms,
+                input_tokens=res.input_tokens,
+                output_tokens=res.output_tokens,
+                estimated_cost_usd=res.estimated_cost_usd,
+                filtered_out=res.filtered_out,
+                error=res.error,
+                extra={**(res.extra or {}), "dual_used": False},
+            )
+
+        aug_query = f"{query.strip()}（相关专业术语：{term}）"
+        t0 = time.monotonic()
+        full_n = len(items)
+        res_orig, res_aug = await asyncio.gather(
+            self.inner.rerank(query, items, top_k=full_n),
+            self.inner.rerank(aug_query, items, top_k=full_n),
+        )
+        wall_ms = round((time.monotonic() - t0) * 1000, 2)
+        total_in = res_orig.input_tokens + res_aug.input_tokens
+        total_out = res_orig.output_tokens + res_aug.output_tokens
+        total_cost = round(res_orig.estimated_cost_usd + res_aug.estimated_cost_usd, 8)
+
+        # 若增强路失败而原路成功，无缝降级到原路结果
+        if res_orig.reranked and not res_aug.reranked:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=res_orig.docs[:top_k],
+                order=res_orig.order[:top_k],
+                reranked=True,
+                latency_ms=wall_ms,
+                input_tokens=total_in,
+                output_tokens=total_out,
+                estimated_cost_usd=total_cost,
+                extra={**(res_orig.extra or {}), "dual_used": False, "aug_error": res_aug.error},
+            )
+        if not res_orig.reranked and not res_aug.reranked:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=res_orig.docs[:top_k],
+                order=res_orig.order[:top_k],
+                reranked=False,
+                latency_ms=wall_ms,
+                input_tokens=total_in,
+                output_tokens=total_out,
+                estimated_cost_usd=total_cost,
+                error=res_orig.error or res_aug.error,
+                extra={"dual_used": True},
+            )
+
+        scores_orig = _extract_scores_by_idx(res_orig, full_n) if res_orig.reranked else {}
+        scores_aug = _extract_scores_by_idx(res_aug, full_n) if res_aug.reranked else {}
+        w_orig = self.orig_weight if scores_orig else 0.0
+        w_aug = (1.0 - w_orig) if scores_aug else 0.0
+        w_sum = w_orig + w_aug or 1.0
+
+        fused_pairs: List[Tuple[int, float, float, float]] = []
+        for idx in range(full_n):
+            so = scores_orig.get(idx, 0.0)
+            sa = scores_aug.get(idx, 0.0)
+            fused = (w_orig * so + w_aug * sa) / w_sum
+            fused_pairs.append((idx, fused, so, sa))
+
+        fused_pairs.sort(key=lambda row: (-row[1], row[0]))
+        top_rows = fused_pairs[:top_k]
+        top_order = [r[0] for r in top_rows]
+        scores_by_idx = {str(idx): round(f, 6) for idx, f, _, _ in fused_pairs}
+        out_docs = [
+            _clone_doc_with_meta(
+                items[idx],
+                {
+                    "rerank_rank": rank + 1,
+                    "rerank_score": round(fused, 6),
+                    "rerank_orig_score": round(so, 6),
+                    "rerank_aug_score": round(sa, 6),
+                    "reranker": self.name,
+                },
+            )
+            for rank, (idx, fused, so, sa) in enumerate(top_rows)
+        ]
+        return RerankResult(
+            reranker_name=self.name,
+            model=self.model,
+            docs=out_docs,
+            order=top_order,
+            reranked=True,
+            latency_ms=wall_ms,
+            input_tokens=total_in,
+            output_tokens=total_out,
+            estimated_cost_usd=total_cost,
+            extra={
+                "dual_used": True,
+                "orig_weight": self.orig_weight,
+                "aug_query": aug_query,
+                "scores_by_idx": scores_by_idx,
+            },
+        )
+
+
+class CascadeReranker(BaseReranker):
+    """
+    置信度门控两级级联精排器（Confidence-Gated Cascade Reranker）：
+      Stage 3a（快速/低成本/校准分）→ 3 路置信度门控：
+        1. `top1_score < reject_threshold`：直接判无覆盖拒答（守住 100% 负样本拦截，绝不让 LLM 瞎排）；
+        2. `top1_score >= accept_threshold and margin >= margin_threshold`：高置信度快速放行（省延迟与成本）；
+        3. 中间灰区 / Top-2 分数胶着：仅截取前 `escalate_top_n` 条候选交 Stage 3b 强推理重排器终审。
+    """
+
+    name = "cascade_rerank"
+
+    def __init__(
+        self,
+        fast_reranker: BaseReranker,
+        strong_reranker: BaseReranker,
+        *,
+        reject_threshold: float = 0.25,
+        accept_threshold: float = 0.80,
+        margin_threshold: float = 0.12,
+        escalate_top_n: int = 8,
+        name: Optional[str] = None,
+        owns_children: bool = False,
+    ) -> None:
+        self.fast_reranker = fast_reranker
+        self.strong_reranker = strong_reranker
+        self.reject_threshold = float(reject_threshold)
+        self.accept_threshold = float(accept_threshold)
+        self.margin_threshold = float(margin_threshold)
+        self.escalate_top_n = max(2, int(escalate_top_n))
+        self.name = name or f"cascade:{fast_reranker.name}->{strong_reranker.name}"
+        self.model = f"{fast_reranker.model} => {strong_reranker.model}"
+        self._owns_children = owns_children
+
+    async def aclose(self) -> None:
+        if self._owns_children:
+            await self.fast_reranker.aclose()
+            await self.strong_reranker.aclose()
+
+    async def rerank(
+        self,
+        query: str,
+        candidates: Sequence[Dict[str, Any]],
+        top_k: int = 5,
+    ) -> RerankResult:
+        items = list(candidates)
+        if not items:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=[],
+                order=[],
+                reranked=False,
+                latency_ms=0.0,
+            )
+
+        t0 = time.monotonic()
+        stage1_n = min(len(items), max(top_k, self.escalate_top_n))
+        fast_res = await self.fast_reranker.rerank(query, items, top_k=stage1_n)
+        if not fast_res.reranked or not fast_res.docs:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=fast_res.docs[:top_k],
+                order=fast_res.order[:top_k],
+                reranked=fast_res.reranked,
+                latency_ms=round((time.monotonic() - t0) * 1000, 2),
+                input_tokens=fast_res.input_tokens,
+                output_tokens=fast_res.output_tokens,
+                estimated_cost_usd=fast_res.estimated_cost_usd,
+                error=fast_res.error,
+                extra={"cascade_decision": "fast_failed"},
+            )
+
+        scores = [
+            float(d["rerank_score"])
+            for d in fast_res.docs
+            if isinstance(d.get("rerank_score"), (int, float)) and not isinstance(d.get("rerank_score"), bool)
+        ]
+        s1 = scores[0] if scores else 0.0
+        s2 = scores[1] if len(scores) > 1 else 0.0
+        margin = round(s1 - s2, 6)
+
+        # Gate 1: 低置信度负样本拦截
+        if s1 < self.reject_threshold:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=fast_res.docs[:top_k],
+                order=fast_res.order[:top_k],
+                reranked=True,
+                latency_ms=round((time.monotonic() - t0) * 1000, 2),
+                input_tokens=fast_res.input_tokens,
+                output_tokens=fast_res.output_tokens,
+                estimated_cost_usd=fast_res.estimated_cost_usd,
+                extra={
+                    "cascade_decision": "reject_low_score",
+                    "fast_top1_score": round(s1, 6),
+                    "fast_margin": margin,
+                },
+            )
+
+        # Gate 2: 高置信度快速放行
+        if s1 >= self.accept_threshold and margin >= self.margin_threshold:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=fast_res.docs[:top_k],
+                order=fast_res.order[:top_k],
+                reranked=True,
+                latency_ms=round((time.monotonic() - t0) * 1000, 2),
+                input_tokens=fast_res.input_tokens,
+                output_tokens=fast_res.output_tokens,
+                estimated_cost_usd=fast_res.estimated_cost_usd,
+                extra={
+                    "cascade_decision": "fast_accept",
+                    "fast_top1_score": round(s1, 6),
+                    "fast_margin": margin,
+                },
+            )
+
+        # Gate 3: 灰区升级至强重排器终审
+        pruned_indices = fast_res.order[:stage1_n]
+        pruned_candidates = [items[i] for i in pruned_indices]
+        strong_res = await self.strong_reranker.rerank(query, pruned_candidates, top_k=top_k)
+        total_ms = round((time.monotonic() - t0) * 1000, 2)
+        total_in = fast_res.input_tokens + strong_res.input_tokens
+        total_out = fast_res.output_tokens + strong_res.output_tokens
+        total_cost = round(fast_res.estimated_cost_usd + strong_res.estimated_cost_usd, 8)
+
+        if not strong_res.reranked:
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=fast_res.docs[:top_k],
+                order=fast_res.order[:top_k],
+                reranked=True,
+                latency_ms=total_ms,
+                input_tokens=total_in,
+                output_tokens=total_out,
+                estimated_cost_usd=total_cost,
+                extra={
+                    "cascade_decision": "escalate_fallback_fast",
+                    "fast_top1_score": round(s1, 6),
+                    "fast_margin": margin,
+                    "strong_error": strong_res.error,
+                },
+            )
+
+        mapped_order = [pruned_indices[i] for i in strong_res.order if 0 <= i < len(pruned_indices)]
+        out_docs = [
+            _clone_doc_with_meta(
+                doc,
+                {
+                    "reranker": self.name,
+                    "cascade_decision": "escalated",
+                    "fast_top1_score": round(s1, 6),
+                },
+            )
+            for doc in strong_res.docs[:top_k]
+        ]
+        return RerankResult(
+            reranker_name=self.name,
+            model=self.model,
+            docs=out_docs,
+            order=mapped_order[:top_k],
+            reranked=True,
+            latency_ms=total_ms,
+            input_tokens=total_in,
+            output_tokens=total_out,
+            estimated_cost_usd=total_cost,
+            extra={
+                "cascade_decision": "escalated",
+                "fast_top1_score": round(s1, 6),
+                "fast_margin": margin,
+                "strong_model": strong_res.model,
+            },
+        )
+
+
+def build_qwen_reranker_from_env(**overrides: Any) -> Optional[DedicatedReranker]:
+    """按 `.env` 中的 `QWEN_RERANK_*` 配置构建百度千帆 / 兼容网关的 Qwen3-Reranker-8B 重排器。"""
+    api_key = str(overrides.pop("api_key", None) or os.getenv("QWEN_RERANK_API_KEY", "")).strip()
+    if not api_key:
+        return None
+    base_url = str(
+        overrides.pop("base_url", None)
+        or os.getenv("QWEN_RERANK_BASE_URL", "https://qianfan.baidubce.com/v2")
+    ).strip()
+    model = str(
+        overrides.pop("model", None)
+        or os.getenv("QWEN_RERANK_MODEL", "qwen3-reranker-8b")
+    ).strip()
+    instruction = overrides.pop("instruction", None)
+    if instruction is None:
+        instruction = os.getenv("QWEN_RERANK_INSTRUCTION", "").strip()
+    rr = DedicatedReranker(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        instruction=instruction,
+        timeout_s=float(overrides.pop("timeout_s", 45.0)),
+        cost_per_1m_tokens=overrides.pop(
+            "cost_per_1m_tokens",
+            _env_float("EVAL_QWEN_RERANK_COST_PER_1M", 0.0),
+        ),
+        **overrides,
+    )
+    rr.name = "qwen_rerank"
+    return rr
 
 
 # ── 工厂函数 ──────────────────────────────────────────────────────────────────

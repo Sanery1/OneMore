@@ -700,6 +700,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ab.add_argument("--best-chunking", default="auto", choices=["auto", "baseline_500", "sliding_window", "heading_aware", "parent_child"], help="Stage 2/3 使用的分片策略（默认 auto 自动选优）")
     p_ab.add_argument("--reset", action="store_true", help="重新构建全部测试向量集合")
     p_ab.add_argument("--skip-llm-rerank", action="store_true", help="跳过 LLM[:200]/LLM[:800] 重排对照以节省额度")
+    p_ab.add_argument("--include-sota-rerank", action="store_true", help="加入 SOTA 精排决赛组（双路术语增强 BGE / 百度千帆 Qwen3-Reranker-8B / 置信度门控级联）")
     p_ab.add_argument("--include-laya", action="store_true", help="叠加本地 Laya 决策模型重排对照")
     p_ab.add_argument("--output", default="data/eval/ablation_reports/latest.json", help="输出消融报告 JSON 路径")
     p_ab.add_argument("--html", default="data/eval/ablation_reports/ablation_dashboard.html", help="输出白皮书 HTML 路径")
@@ -763,6 +764,7 @@ async def _run_ablate(args: argparse.Namespace) -> int:
         best_chunking=args.best_chunking,
         include_llm_rerank=not args.skip_llm_rerank,
         include_laya=args.include_laya,
+        include_sota_rerank=args.include_sota_rerank,
         progress_cb=lambda msg: print(msg, flush=True),
     )
     out_json = save_ablation_report(report, args.output)

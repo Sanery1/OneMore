@@ -33,7 +33,13 @@ from evaluation.ablation_dashboard import (
     export_ablation_dashboard_html,
     render_ablation_dashboard_html,
 )
-from evaluation.rerankers import LLMReranker, RerankResult
+from evaluation.rerankers import (
+    CascadeReranker,
+    DedicatedReranker,
+    LLMReranker,
+    QueryAugmentedReranker,
+    RerankResult,
+)
 from evaluation.step4_experiments import _compute_saved_cases
 from evaluation.rag_evaluator import (
     RAGCase,
@@ -521,5 +527,183 @@ def test_evidence_span_coverage_detects_truncation_and_is_chunk_id_agnostic():
     assert m["hit_at_3"] == 1.0
     assert m["evidence_recall_at_k"] == 1.0
     assert m["top1_evidence_coverage"] == cov_half
+
+
+@pytest.mark.asyncio
+async def test_query_augmented_reranker_fuses_original_and_terminology_scores():
+    class _FakeCalibrated:
+        name = "bge"
+        model = "BAAI/bge-reranker-v2-m3"
+
+        async def rerank(self, query, candidates, top_k=5):
+            # 原始口语对“翼状肩胛”打分偏低(0.30)，但注入专业术语后打分飙升(0.95)
+            is_aug = "翼状肩胛" in query
+            scores = {0: 0.45, 1: 0.95 if is_aug else 0.30}
+            ordered = sorted(scores.keys(), key=lambda i: -scores[i])[:top_k]
+            docs = [{**candidates[i], "rerank_score": scores[i], "rerank_rank": r + 1} for r, i in enumerate(ordered)]
+            return RerankResult(
+                reranker_name=self.name,
+                model=self.model,
+                docs=docs,
+                order=ordered,
+                reranked=True,
+                latency_ms=10.0,
+                extra={"scores_by_idx": {str(k): v for k, v in scores.items()}},
+            )
+
+        async def aclose(self):
+            pass
+
+    dual = QueryAugmentedReranker(
+        _FakeCalibrated(),
+        query_augment_fn=lambda q: "翼状肩胛 前锯肌无力" if "小翅膀" in q else "",
+        orig_weight=0.40,
+    )
+    cands = [{"title": "干扰项", "content": "普通俯卧撑"}, {"title": "目标项", "content": "翼状肩胛与前锯肌"}]
+    res = await dual.rerank("做俯卧撑后面背骨像小翅膀翘起来", cands, top_k=2)
+    assert res.reranked is True
+    assert res.order[0] == 1  # 融合后目标项 0.4*0.30 + 0.6*0.95 = 0.69 > 0.45，成功翻盘登顶
+    assert res.docs[0]["title"] == "目标项"
+    assert res.extra["dual_used"] is True
+
+
+@pytest.mark.asyncio
+async def test_cascade_reranker_three_confidence_gates():
+    strong_calls = {"count": 0}
+
+    class _FakeFast:
+        name = "fast"
+        model = "bge"
+
+        def __init__(self, scores):
+            self._scores = scores
+
+        async def rerank(self, query, candidates, top_k=5):
+            ordered = sorted(range(len(candidates)), key=lambda i: -self._scores[i])[:top_k]
+            docs = [{**candidates[i], "rerank_score": self._scores[i]} for i in ordered]
+            return RerankResult(
+                reranker_name="fast",
+                model="bge",
+                docs=docs,
+                order=ordered,
+                reranked=True,
+                latency_ms=5.0,
+            )
+
+        async def aclose(self):
+            pass
+
+    class _FakeStrong:
+        name = "strong"
+        model = "qwen3-8b"
+
+        async def rerank(self, query, candidates, top_k=5):
+            strong_calls["count"] += 1
+            ordered = list(reversed(range(len(candidates))))[:top_k]
+            docs = [{**candidates[i], "rerank_score": 0.99 - r * 0.1} for r, i in enumerate(ordered)]
+            return RerankResult(
+                reranker_name="strong",
+                model="qwen3-8b",
+                docs=docs,
+                order=ordered,
+                reranked=True,
+                latency_ms=50.0,
+            )
+
+        async def aclose(self):
+            pass
+
+    cands = [{"title": "A", "content": "a"}, {"title": "B", "content": "b"}]
+    # Gate 1: 低分直接拒答，不触发强模型
+    c1 = CascadeReranker(_FakeFast([0.12, 0.05]), _FakeStrong(), reject_threshold=0.25, accept_threshold=0.80)
+    r1 = await c1.rerank("无覆盖负样本", cands, top_k=2)
+    assert r1.extra["cascade_decision"] == "reject_low_score"
+    assert strong_calls["count"] == 0
+
+    # Gate 2: 高分且分差充足，快速放行不触发强模型
+    c2 = CascadeReranker(_FakeFast([0.92, 0.40]), _FakeStrong(), reject_threshold=0.25, accept_threshold=0.80, margin_threshold=0.12)
+    r2 = await c2.rerank("常规明确问题", cands, top_k=2)
+    assert r2.extra["cascade_decision"] == "fast_accept"
+    assert r2.order == [0, 1]
+    assert strong_calls["count"] == 0
+
+    # Gate 3: 中间灰区 / 分数胶着，升级强模型终审
+    c3 = CascadeReranker(_FakeFast([0.62, 0.58]), _FakeStrong(), reject_threshold=0.25, accept_threshold=0.80, margin_threshold=0.12)
+    r3 = await c3.rerank("口语隐喻难题", cands, top_k=2)
+    assert r3.extra["cascade_decision"] == "escalated"
+    assert r3.order == [1, 0]
+    assert strong_calls["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_tool_manager_qwen_single_call_terminology_and_failover_chain(monkeypatch):
+    monkeypatch.setenv("QWEN_RERANK_API_KEY", "bce-v3-test")
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sf-test")
+    mgr = MCPToolManager(api_key="test", rerank_provider="auto", rerank_fallback="auto")
+
+    seen_queries = {}
+
+    class _OkQwen:
+        async def rerank(self, query, items, top_k=5):
+            seen_queries["qwen"] = query
+            return RerankResult(
+                reranker_name="qwen_rerank",
+                model="qwen3-reranker-8b",
+                docs=[items[2], items[0]][:top_k],
+                order=[2, 0],
+                reranked=True,
+                latency_ms=20.0,
+            )
+
+    mgr._qwen_reranker = _OkQwen()
+    items = [{"title": "A", "content": "1"}, {"title": "B", "content": "2"}, {"title": "C", "content": "3"}]
+    out, reranked = await mgr._rerank_with_status(
+        "后面背骨像小翅膀翘起来",
+        items,
+        top_k=2,
+        terminology_query="翼状肩胛 前锯肌无力",
+    )
+    assert reranked is True
+    assert [d["title"] for d in out] == ["C", "A"]
+    assert "翼状肩胛 前锯肌无力" in seen_queries["qwen"]
+
+    # 模拟千帆挂掉 → 自动降级到免费 BGE-Reranker，且 BGE 收到的是纯原始 query（不含术语拼接）
+    class _FailQwen:
+        async def rerank(self, query, items, top_k=5):
+            return RerankResult(
+                reranker_name="qwen_rerank",
+                model="qwen3-reranker-8b",
+                docs=items[:top_k],
+                order=[0, 1],
+                reranked=False,
+                latency_ms=5.0,
+                error="ConnectError",
+            )
+
+    class _OkBge:
+        async def rerank(self, query, items, top_k=5):
+            seen_queries["bge"] = query
+            return RerankResult(
+                reranker_name="rerank",
+                model="BAAI/bge-reranker-v2-m3",
+                docs=[items[1], items[0]][:top_k],
+                order=[1, 0],
+                reranked=True,
+                latency_ms=8.0,
+            )
+
+    mgr._qwen_reranker = _FailQwen()
+    mgr._dedicated_reranker = _OkBge()
+    out2, reranked2 = await mgr._rerank_with_status(
+        "后面背骨像小翅膀翘起来",
+        items,
+        top_k=2,
+        terminology_query="翼状肩胛 前锯肌无力",
+    )
+    assert reranked2 is True
+    assert [d["title"] for d in out2] == ["B", "A"]
+    assert seen_queries["bge"] == "后面背骨像小翅膀翘起来"
+
+
 
 

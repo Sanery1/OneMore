@@ -167,6 +167,7 @@ class MCPToolManager:
         rerank_provider: Optional[str] = None,
         rerank_fallback: Optional[str] = None,
         rerank_preview_char_limit: Optional[int] = None,
+        rerank_terminology_augment: Optional[bool] = None,
     ):
         kwargs: Dict[str, Any] = {"api_key": api_key}
         if base_url:
@@ -194,7 +195,8 @@ class MCPToolManager:
             or DEFAULT_REWRITE_STRATEGY
         )
 
-        # Stage 3 线上重排配置（Step 4 默认切到免费 BAAI/bge-reranker-v2-m3，支持 Laya/LLM 兜底）
+        # Stage 3 线上重排配置（Step 4.5 方案二：优先百度千帆 Qwen3-Reranker-8B 单次术语拼接，
+        # 多级容灾链：Qwen3-Reranker-8B → 硅基流动免费 BAAI/bge-reranker-v2-m3 → 本地 Laya → LLM[:800]）
         self._rerank_provider = (
             (rerank_provider if rerank_provider is not None else os.getenv("RAG_RERANK_PROVIDER", "auto"))
             .strip()
@@ -207,12 +209,19 @@ class MCPToolManager:
             .lower()
             or "auto"
         )
+        if rerank_terminology_augment is not None:
+            self._rerank_terminology_augment = bool(rerank_terminology_augment)
+        else:
+            self._rerank_terminology_augment = (
+                os.getenv("RAG_RERANK_TERMINOLOGY_AUGMENT", "true").strip().lower() in ("1", "true", "yes")
+            )
         raw_preview = (
             rerank_preview_char_limit
             if rerank_preview_char_limit is not None
             else int(os.getenv("RAG_RERANK_PREVIEW_CHARS", "800"))
         )
         self._rerank_preview_char_limit = max(100, int(raw_preview))
+        self._qwen_reranker = None
         self._dedicated_reranker = None
         self._laya_reranker = None
 
@@ -262,7 +271,9 @@ class MCPToolManager:
         other._rewrite_strategy = self._rewrite_strategy
         other._rerank_provider = self._rerank_provider
         other._rerank_fallback = self._rerank_fallback
+        other._rerank_terminology_augment = self._rerank_terminology_augment
         other._rerank_preview_char_limit = self._rerank_preview_char_limit
+        other._qwen_reranker = self._qwen_reranker
         other._dedicated_reranker = self._dedicated_reranker
         other._laya_reranker = self._laya_reranker
         other._cache, other._cache_versions = {}, {}
@@ -422,11 +433,14 @@ class MCPToolManager:
 
     # ── 查询改写（解决召回不全）────────────────────────────────────────────────
 
-    async def rewrite_query(self, query: str, n: int = 3, *, strategy: Optional[str] = None) -> List[str]:
-        """
-        将原始查询改写为多路互补子查询（Step 4 默认启用三视角异构改写：
-        原始 Query + 专业术语/书面化 + HyDE 假设性答案 + Step-Back 上位抽象）。
-        """
+    async def _rewrite_query_with_perspectives(
+        self,
+        query: str,
+        n: int = 3,
+        *,
+        strategy: Optional[str] = None,
+    ) -> Tuple[List[str], Dict[str, str]]:
+        """内部改写接口：同时返回子查询列表与三视角字典，供 Stage 3 单次术语拼接精排复用。"""
         rw_format = getattr(self, "_rewrite_api_format", "anthropic")
         model_name = getattr(self, "_rewrite_model", None) or getattr(self, "_model", None)
         enable_thinking = getattr(self, "_rewrite_enable_thinking", False)
@@ -475,7 +489,15 @@ class MCPToolManager:
             })
             if res.error:
                 rw_span.set_error(res.error)
-            return res.sub_queries
+            return res.sub_queries, dict(res.perspectives or {})
+
+    async def rewrite_query(self, query: str, n: int = 3, *, strategy: Optional[str] = None) -> List[str]:
+        """
+        将原始查询改写为多路互补子查询（Step 4 默认启用三视角异构改写：
+        原始 Query + 专业术语/书面化 + HyDE 假设性答案 + Step-Back 上位抽象）。
+        """
+        sub_queries, _ = await self._rewrite_query_with_perspectives(query, n=n, strategy=strategy)
+        return sub_queries
 
     async def search_with_rewrite(
         self,
@@ -505,10 +527,20 @@ class MCPToolManager:
             top_k=top_k,
             topic=topic,
         ) as ret_span:
-            # 1. 查询改写：生成多角度子查询
-            sub_queries = await self.rewrite_query(query, n=3)
+            # 1. 查询改写：生成多角度子查询（同步透出 terminology 供 Stage 3 Qwen3-8B 单次术语拼接）
+            rewrite_overridden = (
+                "rewrite_query" in self.__dict__
+                or type(self).rewrite_query is not MCPToolManager.rewrite_query
+            )
+            perspectives: Dict[str, str] = {}
+            if rewrite_overridden:
+                sub_queries = await self.rewrite_query(query, n=3)
+            else:
+                sub_queries, perspectives = await self._rewrite_query_with_perspectives(query, n=3)
             logger.info(f"查询改写: {query!r} → {sub_queries}")
             ret_span.set_attribute("sub_queries", sub_queries)
+            if perspectives:
+                ret_span.set_attribute("query_perspectives", perspectives)
 
             # 2. 并行召回：所有子查询同时检索
             recall_k = max(top_k, 5)
@@ -575,8 +607,14 @@ class MCPToolManager:
                     ret_span.set_error(err_msg)
                 return ToolResult(success=False, data=[], tool_name=tool_name, error=err_msg)
 
-            # 4. 重排：用 LLM 对合并结果按相关性打分，取 Top-K
-            data, reranked = await self._rerank_with_status(query, merged, top_k)
+            # 4. 重排：按线上 SOTA 策略（千帆 Qwen3-Reranker-8B 单次术语拼接 → 免费 BGE → Laya → LLM）取 Top-K
+            terminology_query = str(perspectives.get("terminology") or "").strip()
+            data, reranked = await self._rerank_with_status(
+                query,
+                merged,
+                top_k,
+                terminology_query=terminology_query,
+            )
             ret_span.update_attributes({
                 "success": True,
                 "reranked": reranked,
@@ -596,6 +634,14 @@ class MCPToolManager:
         create_fn = getattr(getattr(client, "messages", None), "create", None)
         mod = getattr(type(create_fn), "__module__", "") or ""
         return "mock" in mod.lower()
+
+    def _get_qwen_reranker(self):
+        rr = getattr(self, "_qwen_reranker", None)
+        if rr is None:
+            from evaluation.rerankers import build_qwen_reranker_from_env
+            rr = build_qwen_reranker_from_env()
+            self._qwen_reranker = rr
+        return rr
 
     def _get_dedicated_reranker(self):
         rr = getattr(self, "_dedicated_reranker", None)
@@ -634,14 +680,30 @@ class MCPToolManager:
         data, _ = await self._rerank_with_status(query, items, top_k)
         return data
 
-    async def _rerank_with_status(self, query: str, items: List[Any], top_k: int) -> Tuple[List[Any], bool]:
+    @staticmethod
+    def _build_terminology_augmented_query(query: str, terminology_query: Optional[str]) -> str:
+        base = str(query or "").strip()
+        term = str(terminology_query or "").strip()
+        if term and term != base:
+            return f"{base}（相关专业术语：{term}）"
+        return base
+
+    async def _rerank_with_status(
+        self,
+        query: str,
+        items: List[Any],
+        top_k: int,
+        *,
+        terminology_query: Optional[str] = None,
+    ) -> Tuple[List[Any], bool]:
         """
         对召回结果按相关性重排，取 Top-K。
 
-        Step 4 选型落地：
-          - 默认优先使用免费专用模型 `BAAI/bge-reranker-v2-m3`（精度更高、P95 更稳、$0 成本）；
-          - 支持 `Laya` 本地决策模型或 `LLM` 作为离线/故障兜底；
-          - 修复 LLM 重排原 `[:200]` 截断（去掉哈希与 JSON 冗余，保留结构化正文至 800 字）。
+        Step 4.5 方案二线上落地：
+          - 默认优先使用百度千帆 `Qwen3-Reranker-8B`（单次术语拼接：将 Stage 2 `terminology` 拼入括号线索，
+            1 次请求吃满 LLM 底座推理上限与 100% 负样本拦截）；
+          - 多级自动容灾降级链：千帆 `Qwen3-Reranker-8B` → 硅基流动免费 `BAAI/bge-reranker-v2-m3`（纯原句）
+            → 本地 `Laya` 决策模型 → `LLM[:800]`（关思考模式）。
         """
         if len(items) <= top_k:
             compact_before = intern_docs_in_current_trace(items)
@@ -664,14 +726,57 @@ class MCPToolManager:
 
         provider = getattr(self, "_rerank_provider", "auto")
         fallback_mode = getattr(self, "_rerank_fallback", "auto")
-        has_rerank_key = bool(os.getenv("RERANK_API_KEY", "").strip() or os.getenv("SILICONFLOW_API_KEY", "").strip())
+        term_augment = bool(getattr(self, "_rerank_terminology_augment", True))
+        has_qwen_key = bool(
+            getattr(self, "_qwen_reranker", None) is not None
+            or os.getenv("QWEN_RERANK_API_KEY", "").strip()
+        )
+        has_rerank_key = bool(
+            getattr(self, "_dedicated_reranker", None) is not None
+            or os.getenv("RERANK_API_KEY", "").strip()
+            or os.getenv("SILICONFLOW_API_KEY", "").strip()
+        )
 
         if self._is_mocked_llm_client():
             effective_provider = "llm"
         elif provider == "auto":
-            effective_provider = "rerank" if has_rerank_key else "llm"
+            if has_qwen_key:
+                effective_provider = "qwen"
+            elif has_rerank_key:
+                effective_provider = "rerank"
+            else:
+                effective_provider = "llm"
         else:
             effective_provider = provider
+
+        if effective_provider in {"qwen", "qwen_rerank"}:
+            qwen_rr = self._get_qwen_reranker()
+            if qwen_rr is not None:
+                qwen_query = (
+                    self._build_terminology_augmented_query(query, terminology_query)
+                    if term_augment
+                    else query
+                )
+                q_res = await qwen_rr.rerank(qwen_query, items, top_k=top_k)
+                if q_res.reranked:
+                    return q_res.docs, True
+                logger.warning("百度千帆 Qwen3-Reranker 失败 (%s)，自动降级至容灾链", q_res.error)
+            else:
+                logger.warning("未配置 QWEN_RERANK_API_KEY，跳过千帆重排进入容灾链")
+
+            if fallback_mode in {"auto", "rerank"} and has_rerank_key:
+                # BGE 568M 小模型兜底严格使用纯原始 query，守住 100% 负样本拦截率
+                bge_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
+                if bge_res.reranked:
+                    return bge_res.docs, True
+                logger.warning("兜底 BGE-Reranker 失败 (%s)，继续降级", bge_res.error)
+            if fallback_mode in {"auto", "laya"}:
+                laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
+                if laya_res.reranked:
+                    return laya_res.docs, True
+            if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
+                return await self._rerank_with_llm(query, items, top_k)
+            return items[:top_k], False
 
         if effective_provider == "rerank":
             rr_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
@@ -733,10 +838,18 @@ class MCPToolManager:
             prompt = self._clean_text(prompt)
 
             try:
-                resp = await asyncio.wait_for(self._client.messages.create(
-                    model=self._model, max_tokens=2048, temperature=0.0,
-                    messages=[{"role": "user", "content": prompt}],
-                ), timeout=30)
+                llm_kwargs: Dict[str, Any] = {
+                    "model": self._model,
+                    "max_tokens": 2048,
+                    "temperature": 0.0,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+                sig_params = inspect.signature(self._client.messages.create).parameters
+                if "extra_body" in sig_params or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                ):
+                    llm_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                resp = await asyncio.wait_for(self._client.messages.create(**llm_kwargs), timeout=30)
                 rr_span.set_usage_from_response(resp, model=model_name)
                 rr_span.set_attribute("llm_called", True)
                 if getattr(resp, "stop_reason", None) == "max_tokens":

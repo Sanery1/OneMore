@@ -20,6 +20,7 @@ const DATASET_LABELS = {
 
 const SAVED_STAGE_LABELS = {
   overall_before_vs_after: "端到端 Before → After 救回",
+  sota_rerank_vs_bge: "SOTA 精排 (Qwen3/双路) vs BGE 救回",
   embedding_bge_m3: "实验 G · Embedding (BGE-M3)",
   chunking_best: "分片策略优化救回",
   heterogeneous_rewrite: "实验 F · 三视角异构改写救回",

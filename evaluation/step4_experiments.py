@@ -34,9 +34,12 @@ from evaluation.rag_evaluator import (
 )
 from evaluation.rerankers import (
     BaseReranker,
+    CascadeReranker,
     DedicatedReranker,
     LLMReranker,
     LayaReranker,
+    QueryAugmentedReranker,
+    build_qwen_reranker_from_env,
 )
 from tooling.chunking import PARENT_CHILD_SCHEMA_VERSION, build_chunking_strategy
 from tooling.knowledge_base import KnowledgeBase
@@ -107,9 +110,39 @@ STRATEGY_META: Dict[str, Dict[str, str]] = {
     },
     "E_bge_rerank": {
         "code": "E★",
-        "name": "实验 E · 线上落地 BAAI/bge-reranker-v2-m3（终版闭环）",
+        "name": "实验 E · 免费 BAAI/bge-reranker-v2-m3（原句基线）",
         "group": "rerank",
-        "description": "完整优化闭环：BGE-M3 + 最优分片 + 4路异构改写 + 专用 BGE-Reranker 精排（$0 成本）",
+        "description": "原句直连免费 BGE-Reranker 精排（$0 成本，100% 负样本拦截）",
+    },
+    "E_bge_dual": {
+        "code": "E3",
+        "name": "实验 E · 免费 BGE-Reranker 双路术语增强（$0 升级）",
+        "group": "rerank",
+        "description": "复用 Stage 2 专业术语改写与原始 Query 并行打分融合（0.40 原句 + 0.60 术语增强），$0 成本补齐小模型口语短板",
+    },
+    "E_qwen_rerank": {
+        "code": "E4",
+        "name": "实验 E · 百度千帆 Qwen3-Reranker-8B（原句精排）",
+        "group": "rerank",
+        "description": "8B LLM 底座重排模型（百度千帆 /v2/rerank），自带强中文推理能力与 0~1 校准相关性分",
+    },
+    "E_qwen_dual": {
+        "code": "E5",
+        "name": "实验 E · 百度千帆 Qwen3-Reranker-8B 双路术语增强",
+        "group": "rerank",
+        "description": "Qwen3-Reranker-8B + Stage 2 专业术语双路并行打分融合，冲击精排 SOTA 上限",
+    },
+    "E_cascade_bge_qwen": {
+        "code": "E6",
+        "name": "实验 E · 置信度门控级联（双路 BGE → 灰区 Qwen3-8B）",
+        "group": "rerank",
+        "description": "低分(<0.25)直接拒答 + 高置信(>=0.80且分差>=0.12)快速放行 + 仅灰区 Top-8 升级千帆 Qwen3-Reranker-8B 终审",
+    },
+    "E_cascade_bge_llm": {
+        "code": "E7",
+        "name": "实验 E · 置信度门控级联（双路 BGE → 灰区 LLM[:800]）",
+        "group": "rerank",
+        "description": "低分(<0.25)直接拒答守住100%负样本拦截 + 高置信快速放行 + 仅灰区 Top-8 升级 LLM[:800] 终审",
     },
     "E_laya": {
         "code": "E2",
@@ -343,6 +376,7 @@ async def _evaluate_reranker_on_pool(
     total_out_tok = 0
     total_cost = 0.0
     error_count = 0
+    cascade_counts: Dict[str, int] = {}
 
     async def _one(idx: int, case: RAGCase) -> None:
         nonlocal total_in_tok, total_out_tok, total_cost, error_count
@@ -355,12 +389,16 @@ async def _evaluate_reranker_on_pool(
             total_cost += res.estimated_cost_usd
             if not res.reranked:
                 error_count += 1
+            c_dec = (res.extra or {}).get("cascade_decision")
+            if isinstance(c_dec, str) and c_dec:
+                cascade_counts[c_dec] = cascade_counts.get(c_dec, 0) + 1
             row = {
                 "case_id": case.case_id,
                 "is_negative": case.is_negative,
                 "latency_ms": res.latency_ms,
                 "reranked": res.reranked,
                 "error": res.error,
+                "cascade_decision": c_dec,
                 "metrics": metrics,
                 "top_docs": [_compact_doc_preview(d) for d in res.docs[:top_k]],
             }
@@ -378,11 +416,20 @@ async def _evaluate_reranker_on_pool(
     summary["total_output_tokens"] = total_out_tok
     summary["total_cost_usd"] = round(total_cost, 6)
     summary["error_count"] = error_count
+    if cascade_counts:
+        esc = cascade_counts.get("escalated", 0)
+        summary["cascade_stats"] = {
+            **cascade_counts,
+            "escalation_rate": round(esc / max(1, len(cases)), 4),
+        }
     if progress_cb is not None:
+        esc_note = ""
+        if cascade_counts:
+            esc_note = f" Esc={summary['cascade_stats']['escalation_rate']*100:.0f}%"
         progress_cb(
             f"[OK] Rerank({reranker.name}:{reranker.model}): Hit@1={summary['hit_at_1']*100:.1f}% "
             f"Hit@3={summary['hit_at_3']*100:.1f}% MRR={summary['mrr']*100:.1f}% "
-            f"NDCG@{top_k}={summary['ndcg_at_k']*100:.1f}% P95={summary['latency_p95_ms']:.0f}ms"
+            f"NDCG@{top_k}={summary['ndcg_at_k']*100:.1f}% P95={summary['latency_p95_ms']:.0f}ms{esc_note}"
         )
     return summary, per_case
 
@@ -499,6 +546,7 @@ async def run_dataset_ablation(
     best_chunking_override: str = "auto",
     include_llm_rerank: bool = True,
     include_laya: bool = False,
+    include_sota_rerank: bool = False,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """在单个数据集（short 或 longdoc）上跑通 Step 4 全量对照实验。"""
@@ -651,12 +699,70 @@ async def run_dataset_ablation(
     strategies_summary["F_hetero_rewrite"] = f1_sum
     per_case_maps["F_hetero_rewrite"] = f1_cases
 
-    # ── 4. 实验 E（重排对比：LLM[:200] vs LLM[:800] vs BGE-Reranker vs Laya）──
+    # ── 4. 实验 E（重排对比：LLM[:200] / LLM[:800] / BGE / 双路增强 / 千帆Qwen3-8B / 级联 / Laya）──
+    term_by_query: Dict[str, str] = {
+        c.query: str((hetero_perspectives.get(c.case_id) or {}).get("terminology") or "").strip()
+        for c in cases
+    }
     rerankers_to_run: List[Tuple[str, BaseReranker]] = []
+    llm_800_rr: Optional[LLMReranker] = None
     if include_llm_rerank and os.getenv("ANTHROPIC_API_KEY", "").strip():
         rerankers_to_run.append(("E_llm_200", LLMReranker(preview_char_limit=200, structured_format=False, enable_thinking=False)))
-        rerankers_to_run.append(("E_llm_800", LLMReranker(preview_char_limit=800, structured_format=True, enable_thinking=False)))
-    rerankers_to_run.append(("E_bge_rerank", DedicatedReranker()))
+        llm_800_rr = LLMReranker(preview_char_limit=800, structured_format=True, enable_thinking=False)
+        rerankers_to_run.append(("E_llm_800", llm_800_rr))
+
+    bge_rr = DedicatedReranker()
+    rerankers_to_run.append(("E_bge_rerank", bge_rr))
+
+    if include_sota_rerank:
+        bge_dual_rr = QueryAugmentedReranker(
+            bge_rr,
+            query_augment_fn=term_by_query.get,
+            orig_weight=0.40,
+            name="bge_dual",
+            owns_inner=False,
+        )
+        rerankers_to_run.append(("E_bge_dual", bge_dual_rr))
+
+        qwen_rr = build_qwen_reranker_from_env()
+        if qwen_rr is not None:
+            rerankers_to_run.append(("E_qwen_rerank", qwen_rr))
+            qwen_dual_rr = QueryAugmentedReranker(
+                qwen_rr,
+                query_augment_fn=term_by_query.get,
+                orig_weight=0.40,
+                name="qwen_dual",
+                owns_inner=False,
+            )
+            rerankers_to_run.append(("E_qwen_dual", qwen_dual_rr))
+            rerankers_to_run.append((
+                "E_cascade_bge_qwen",
+                CascadeReranker(
+                    bge_dual_rr,
+                    qwen_rr,
+                    reject_threshold=0.25,
+                    accept_threshold=0.80,
+                    margin_threshold=0.12,
+                    escalate_top_n=8,
+                    name="cascade_bge_qwen",
+                    owns_children=False,
+                ),
+            ))
+        if llm_800_rr is not None:
+            rerankers_to_run.append((
+                "E_cascade_bge_llm",
+                CascadeReranker(
+                    bge_dual_rr,
+                    llm_800_rr,
+                    reject_threshold=0.25,
+                    accept_threshold=0.80,
+                    margin_threshold=0.12,
+                    escalate_top_n=8,
+                    name="cascade_bge_llm",
+                    owns_children=False,
+                ),
+            ))
+
     if include_laya:
         rerankers_to_run.append(("E_laya", LayaReranker(backend="local")))
 
@@ -678,7 +784,9 @@ async def run_dataset_ablation(
     order_keys = [
         "A_raw", "G_bge_m3_raw", "B_sliding_raw", "C_heading_raw", "D_parent_child_raw",
         "F_legacy_rewrite", "F_hetero_rewrite",
-        "A_baseline", "E_llm_200", "E_llm_800", "E_bge_rerank", "E_laya",
+        "A_baseline", "E_llm_200", "E_llm_800", "E_bge_rerank",
+        "E_bge_dual", "E_qwen_rerank", "E_qwen_dual", "E_cascade_bge_qwen", "E_cascade_bge_llm",
+        "E_laya",
     ]
     for key in order_keys:
         if key not in strategies_summary:
@@ -755,6 +863,22 @@ async def run_dataset_ablation(
             perspectives_map=hetero_perspectives, stage_label="端到端 Before -> After",
         ),
     }
+    if "E_qwen_rerank" in per_case_maps:
+        saved_by_stage["sota_rerank_vs_bge"] = _compute_saved_cases(
+            cases,
+            per_case_maps["E_bge_rerank"],
+            per_case_maps.get("E_qwen_dual") or per_case_maps["E_qwen_rerank"],
+            perspectives_map=hetero_perspectives,
+            stage_label="SOTA 精排 (Qwen3-8B) vs BGE",
+        )
+    elif "E_bge_dual" in per_case_maps:
+        saved_by_stage["sota_rerank_vs_bge"] = _compute_saved_cases(
+            cases,
+            per_case_maps["E_bge_rerank"],
+            per_case_maps["E_bge_dual"],
+            perspectives_map=hetero_perspectives,
+            stage_label="双路术语增强 BGE vs 原句 BGE",
+        )
 
     return {
         "dataset": dataset_key,
@@ -791,6 +915,7 @@ async def run_full_step4_ablation(
     best_chunking: str = "auto",
     include_llm_rerank: bool = True,
     include_laya: bool = False,
+    include_sota_rerank: bool = False,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """执行 Step 4 / 4.5 多数据集（short / short_lite / longdoc / longdoc_hard）消融实验并输出白皮书报告 JSON。"""
@@ -811,6 +936,7 @@ async def run_full_step4_ablation(
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
                 include_laya=include_laya,
+                include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
         elif ds == "short_lite":
@@ -827,6 +953,7 @@ async def run_full_step4_ablation(
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
                 include_laya=include_laya,
+                include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
         elif ds == "longdoc":
@@ -844,6 +971,7 @@ async def run_full_step4_ablation(
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
                 include_laya=include_laya,
+                include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
         elif ds == "longdoc_hard":
@@ -861,6 +989,7 @@ async def run_full_step4_ablation(
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
                 include_laya=include_laya,
+                include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
         else:
