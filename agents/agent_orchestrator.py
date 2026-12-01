@@ -288,6 +288,8 @@ class BaseAgent:
 
     async def handle(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
+        gating_req = replace(req, knowledge_topic=req.knowledge_topic or self.agent_type.value)
+        retrieval_required, retrieval_gating_reason = self._evaluate_retrieval_gate(gating_req)
         with start_span(
             f"agent:{self.agent_type.value}",
             kind="agent_turn",
@@ -295,6 +297,8 @@ class BaseAgent:
             agent_type=self.agent_type.value,
             task_message=req.message,
             knowledge_topic=req.knowledge_topic or self.agent_type.value,
+            retrieval_required=retrieval_required,
+            retrieval_gating_reason=retrieval_gating_reason,
         ) as turn_span:
             if self.agent_type in (AgentType.TRAINING, AgentType.NUTRITION):
                 if not self.stats.available():
@@ -619,31 +623,68 @@ class BaseAgent:
             return block.get("type")
         return getattr(block, "type", None)
 
-    def _requires_retrieval(self, req: Request) -> bool:
+    _GATING_QUESTION_SIGNAL_RE = re.compile(
+        r"(?:怎么|怎样|如何|什么|为什么|为何|哪些|哪个|区别|要点|解释|说明|介绍|原理|作用|好处|坏处|"
+        r"推荐|计划|安排|多少|几|吗|呢|请[告给讲说]|想了解|想知道|想问|能不|可以|算|计算|注意|建议|适合|"
+        r"帮我|给我|有没有|是不是|是否|算不算|知识)"
+    )
+    _PURE_CORRECTION_RE = re.compile(
+        r"(?:说错了|打错了|写错了|搞错了|纠正一下|更正一下|不是[^，。！？!?]{1,12}[，,\s]*是)"
+    )
+    _PURE_BACKGROUND_RE = re.compile(
+        r"^(?:我(?:目前|现在|平时|刚|是|有|只有|家里只有|每周|身高|体重|年龄|目标)|目前|平时|家里只有|目标是)"
+    )
+
+    def _evaluate_retrieval_gate(self, req: Request) -> tuple[bool, str]:
+        """评估本轮是否需要强制调用知识检索，并返回可观测门控理由。"""
         if req.intent in {IntentCategory.GREETING, IntentCategory.FEEDBACK, IntentCategory.SAFETY,
                           IntentCategory.ESCALATION, IntentCategory.HUMAN_HANDOFF}:
-            return False
+            return False, "intent_exempt"
         if self.agent_type == AgentType.ESCALATION:
-            return False
+            return False, "escalation_agent_exempt"
+        msg = (req.message or "").strip()
+        has_calc_task = bool(
+            req.analysis and any(q.kind == "calculation" or q.calculation_tool for q in req.analysis.questions)
+        )
+        no_question_signal = (
+            not has_calc_task
+            and "?" not in msg
+            and "？" not in msg
+            and not self._GATING_QUESTION_SIGNAL_RE.search(msg)
+        )
+        # 纯前提条件纠正句（无问号、无明确新提问词、无计算任务）：豁免强制知识检索，避免把澄清/纠偏轮逼成抢答。
+        if no_question_signal and self._PURE_CORRECTION_RE.search(msg):
+            return False, "pure_correction_exempt"
+        # 纯个人背景/状态陈述（无问号、无明确提问词、无计算任务）：豁免强制知识检索。
+        if no_question_signal and self._PURE_BACKGROUND_RE.search(msg):
+            return False, "pure_background_exempt"
         if req.analysis is not None:
-            return any(not question.needs_clarification and question.kind != "calculation"
-                       for question in req.analysis.questions)
+            if any(not question.needs_clarification and question.kind != "calculation"
+                   for question in req.analysis.questions):
+                return True, "analysis_knowledge_question"
+            return False, "analysis_no_knowledge_question"
         # 旧格式/模型故障时，仅对完整的无对象指代句豁免；词典没命中不构成豁免。
         unresolved = re.fullmatch(
             r"(?:请问|请解释|请说明)?(?:这个|这种|这项|那个|那种)(动作|补剂)"
             r"(?:是什么(?:意思)?|怎么做|怎么用|如何使用|有什么作用|有哪些作用)[？?。！!\s]*",
-            req.message.strip())
+            msg,
+        )
         if unresolved:
             field_name = "exercise_name" if unresolved.group(1) == "动作" else "supplement_name"
             has_context = any(item.get("role") == "user" and item.get("content") for item in (req.history or []))
             if not (req.entities or {}).get(field_name) and not has_context:
-                return False
-        return (req.intent in {IntentCategory.FITNESS_GENERAL, IntentCategory.FITNESS_POLICY, IntentCategory.TRAINING,
-                               IntentCategory.EXERCISE_TECHNIQUE, IntentCategory.RECOVERY,
-                               IntentCategory.NUTRITION, IntentCategory.SUPPLEMENT}
+                return False, "unresolved_reference_exempt"
+        if (req.intent in {IntentCategory.FITNESS_GENERAL, IntentCategory.FITNESS_POLICY, IntentCategory.TRAINING,
+                           IntentCategory.EXERCISE_TECHNIQUE, IntentCategory.RECOVERY,
+                           IntentCategory.NUTRITION, IntentCategory.SUPPLEMENT}
                 or req.intent_group in {"fitness_general", "training", "nutrition"}
                 or self.agent_type in {AgentType.TRAINING, AgentType.NUTRITION}
-                or (req.knowledge_topic in {"training", "nutrition"}))
+                or (req.knowledge_topic in {"training", "nutrition"})):
+            return True, "default_domain_knowledge"
+        return False, "default_non_knowledge"
+
+    def _requires_retrieval(self, req: Request) -> bool:
+        return self._evaluate_retrieval_gate(req)[0]
 
     @staticmethod
     def _block_value(block: Any, key: str) -> Any:
@@ -681,6 +722,7 @@ class BaseAgent:
 纯计算无需知识检索；mixed任务还必须检索知识部分。多个计算可同轮调用，task_id必须一一对应。工具失败不能编造数值，函数返回的数值、单位、估算性质与限制不得改写。米/厘米、斤/公斤按明确单位转换，体脂公式性别变量不能猜测。
 先利用当前消息和已有对话信息；只在缺少必要信息时简短追问，不重复询问已有内容。
 知识问题先调用已有 search_knowledge_base 工具，问候、必要澄清和升级提示不强制检索。
+当用户仅更正前提条件（如更换器械、体重或目标）但尚未指定具体动作或具体问题时，简短确认新条件已更新并追问具体方向即可，不要检索，也不要复述或提前展开任何具体动作（包括上一轮曾提及的动作）的技术要点。
 资料相关且适用时依据资料解释；不相关、不能支持结论或适用条件不同的片段，不能当作该结论的证据。
 资料不足时允许补充一般知识，但明确说明该部分没有得到本次知识库资料支持；不能可靠回答时说明不确定。
 检索服务故障时如实说明未能完成检索，不把故障描述成资料库不存在相应知识。
@@ -961,7 +1003,8 @@ class ResponseComposer:
             )
             prompt = (
                 "你负责把训练与营养的独立回答整理成一条中文健身知识回复。\n"
-                "要求：以主 Agent 的结论为主，按用户问题优先级组织内容；去掉重复和冲突表述；"
+                "要求：以主 Agent 的结论为主，按用户问题优先级组织内容；去掉重复和冲突表述，"
+                "务必删除各候选回答中互相推辞或声称“另一领域不在本范围/如需可另行说明”的过渡句，确保最终回复口径完全自洽；"
                 "只整理候选回答，不额外编造专业结论或医疗康复方案；资料冲突说明需要核验；"
                 "保留适用限制、真实出处与每部分资料不足或检索故障说明，不把一般知识补充说成知识库支持。只输出给用户看的中文回复，不要提及 Agent。\n\n"
                 f"主 Agent：{successful[0].agent_type.value}\n"
@@ -974,13 +1017,33 @@ class ResponseComposer:
                     prompt += f"\n\n[健身知识输出边界]\n{skill}"
             comp_span.model = self._model
             fallback_reason = ""
+            enable_thinking = os.getenv("ECHOMIND_COMPOSER_ENABLE_THINKING", "false").strip().lower() in (
+                "1",
+                "true",
+                "yes",
+            )
+            composer_max_tokens = _env_int("ECHOMIND_COMPOSER_MAX_TOKENS", 2000)
+            composer_timeout_s = max(1, _env_float("ECHOMIND_COMPOSER_TIMEOUT_S", 15))
             try:
-                response = await asyncio.wait_for(self._client.messages.create(
-                    model=self._model,
-                    max_tokens=_env_int("ECHOMIND_COMPOSER_MAX_TOKENS", 1000),
-                    temperature=_env_float("ECHOMIND_COMPOSER_TEMPERATURE", 0.1),
-                    messages=[{"role": "user", "content": prompt}],
-                ), timeout=max(1, _env_float("ECHOMIND_COMPOSER_TIMEOUT_S", 8)))
+                composer_kwargs: Dict[str, Any] = {
+                    "model": self._model,
+                    "max_tokens": composer_max_tokens,
+                    "temperature": _env_float("ECHOMIND_COMPOSER_TEMPERATURE", 0.1),
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+                if not enable_thinking:
+                    try:
+                        sig_params = inspect.signature(self._client.messages.create).parameters
+                    except (TypeError, ValueError):
+                        sig_params = {}
+                    if "extra_body" in sig_params or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
+                    ):
+                        composer_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                response = await asyncio.wait_for(
+                    self._client.messages.create(**composer_kwargs),
+                    timeout=composer_timeout_s,
+                )
                 comp_span.set_usage_from_response(response, model=self._model)
                 content = extract_text_content(response.content).strip()
                 if content:
@@ -1634,6 +1697,10 @@ class AgentOrchestrator:
                 task_message = "；".join(q.text for q in questions)
                 if analysis is not None:
                     analysis = BusinessAnalysis(tuple(questions), analysis.entities)
+        collab_note = (
+            "\n协作说明：当前为多专业并行协作，原始问题中的其他领域子问题已由对应专业角色同步作答并会统一汇总；"
+            "请专注完整回答本专业子问题，不要写“另一领域不在本范围/如需可另行说明”等跨领域推辞话术。"
+        )
         if req.memory_bundle is not None and req.memory_compiler is not None:
             # Memory V2：按角色（或专业故障代答时的委托主题）做最小权限视图投影；空投影绝不回退主角色上下文
             proj_role = topic if agent_type != AgentType.ESCALATION else "escalation"
@@ -1641,12 +1708,20 @@ class AgentOrchestrator:
             role_context = compiled.system_memory_block
             role_messages = compiled.history_messages
             if task_message != req.message:
-                scoped_context = (role_context + "\n原始问题：" + req.message) if role_context else ("原始问题：" + req.message)
+                scoped_context = (
+                    (role_context + "\n原始问题：" + req.message + collab_note)
+                    if role_context
+                    else ("原始问题：" + req.message + collab_note)
+                )
             else:
                 scoped_context = role_context
         else:
             role_messages = req.memory_messages
-            scoped_context = (req.context + "\n原始问题：" + req.message) if task_message != req.message else req.context
+            scoped_context = (
+                (req.context + "\n原始问题：" + req.message + collab_note)
+                if task_message != req.message
+                else req.context
+            )
         scoped_req = replace(req, message=task_message, knowledge_topic=topic,
                              analysis=analysis,
                              memory_messages=role_messages,

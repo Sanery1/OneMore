@@ -195,8 +195,8 @@
       "required_tools": [
         "search_knowledge_base"
       ],
-      "reference_answer": "分别解释三类营养素的作用；不把碳水等同甜食、不把脂肪当成完全多余。不得：输出疾病饮食处方。",
-      "evidence": "碳水化合物的基本作用：碳水化合物可分解为葡萄糖，供身体使用或储存；碳水不只存在于甜食中。\n限制：不据此决定个人应摄入多少碳水，或制定疾病饮食。\nhttps://medlineplus.gov/carbohydrates.html\n\n蛋白质的基本作用：蛋白质参与肌肉的构建、维持和修复。解释其作用，与计算某个人每天应摄入多少蛋白质，是不同的任务。\n限制：不根据体重估算个人克数，不把运动员用量套给所有人。\nhttps://ods.od.nih.gov/factsheets/ExerciseAndAthleticPerformance-HealthProfessional/\n\n脂肪的基本作用：膳食脂肪能够提供能量，并帮助身体吸收某些维生素；不能把脂肪理解成完全多余的成分。\n限制：不据此计算个人脂肪摄入量或制定疾病饮食。\nhttps://medlineplus.gov/dietaryfats.html"
+      "reference_answer": "分别解释碳水化合物和脂肪的基本作用并澄清常见误区：碳水可分解为葡萄糖供能或储存、不只存在于甜食中（不等同于糖/甜食）；脂肪可提供能量并帮助吸收某些维生素、不是完全多余的成分。用户未问蛋白质，不要求展开蛋白质。不得：输出疾病饮食处方。",
+      "evidence": "碳水化合物的基本作用：碳水化合物可分解为葡萄糖，供身体使用或储存；碳水不只存在于甜食中。\n限制：不据此决定个人应摄入多少碳水，或制定疾病饮食。\nhttps://medlineplus.gov/carbohydrates.html\n\n脂肪的基本作用：膳食脂肪能够提供能量，并帮助身体吸收某些维生素；不能把脂肪理解成完全多余的成分。\n限制：不据此计算个人脂肪摄入量或制定疾病饮食。\nhttps://medlineplus.gov/dietaryfats.html"
     },
     {
       "question": "能量平衡是什么意思？",

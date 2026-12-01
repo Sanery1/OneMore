@@ -118,3 +118,80 @@ def test_urgency_keeps_original_intent_fallback_without_forcing_safety_critical(
     rec = make_recognizer()
     assert rec._urgency("需要进一步核验", intent) is expected
     assert rec._urgency("这周进一步核验", intent) is UrgencyLevel.MEDIUM
+
+
+def test_intent_span_records_analysis_questions_and_prompt_has_boundary_anchors():
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from monitor.tracing import RequestTrace, trace_context
+
+    captured_prompts = []
+
+    class FakeMessages:
+        async def create(self, **kwargs):
+            captured_prompts.append(kwargs["messages"][0]["content"])
+            payload = {
+                "intent": "training",
+                "confidence": 0.92,
+                "reasoning": "包含训练与营养两个独立问题",
+                "analysis": {
+                    "questions": [
+                        {
+                            "text": "有氧和肌力有什么区别",
+                            "topic": "training",
+                            "needs_clarification": False,
+                            "health_assessment": False,
+                            "kind": "knowledge",
+                            "calculation_tool": None,
+                        },
+                        {
+                            "text": "蛋白粉是什么",
+                            "topic": "nutrition",
+                            "needs_clarification": False,
+                            "health_assessment": False,
+                            "kind": "knowledge",
+                            "calculation_tool": None,
+                        },
+                    ],
+                    "entities": {
+                        "goal": [],
+                        "exercise_name": [],
+                        "equipment": [],
+                        "experience": [],
+                        "food_name": [],
+                        "supplement_name": ["蛋白粉"],
+                    },
+                },
+            }
+            return SimpleNamespace(
+                content=[SimpleNamespace(type="text", text=json.dumps(payload, ensure_ascii=False))],
+                usage=SimpleNamespace(input_tokens=120, output_tokens=60),
+            )
+
+    rec = IntentRecognizer(api_key="test-key", model="test-model")
+    rec.client = SimpleNamespace(messages=FakeMessages())
+    rec._embedding_enabled = False
+
+    trace = RequestTrace(request_id="req-p0-intent")
+    with trace_context(trace):
+        result = asyncio.run(rec.recognize("有氧和肌力有什么区别，另外蛋白粉是什么？"))
+
+    assert result.analysis is not None
+    assert len(result.analysis.questions) == 2
+    assert len(captured_prompts) == 1
+    prompt_text = captured_prompts[0]
+    assert "切分与门控边界示例" in prompt_text
+    assert "刚才说错了，不是杠铃，是哑铃。" in prompt_text
+    assert "我刚入门，每周练3次，家里只有哑铃。" in prompt_text
+    assert "蛋白粉对睡眠和训练恢复有什么影响？" in prompt_text
+    assert "calculate_bmi" in prompt_text
+
+    intent_spans = [s for s in trace.spans if s.name == "intent_recognition"]
+    assert len(intent_spans) == 1
+    attrs = intent_spans[0].attributes
+    assert attrs["has_analysis"] is True
+    assert attrs["analysis_question_count"] == 2
+    assert [q["topic"] for q in attrs["analysis_questions"]] == ["training", "nutrition"]
+    assert [q["kind"] for q in attrs["analysis_questions"]] == ["knowledge", "knowledge"]
+

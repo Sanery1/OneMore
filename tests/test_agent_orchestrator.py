@@ -355,3 +355,100 @@ def test_cancelled_probe_releases_exclusive_slot():
 class RagManager:
     async def search_with_rewrite(self, tool_name, query, top_k=5, topic=None):
         return SimpleNamespace(success=True, data=[{"title": query, "content": query}], reranked=False, error="")
+
+
+def test_composer_disables_thinking_and_uses_larger_token_budget():
+    fake_resp = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="合并后的自洽回答。")],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=100, output_tokens=50),
+    )
+    client = FakeClient(response=fake_resp)
+    composer = ResponseComposer(client, "deepseek-flash")
+    req = make_request(message="请分别解释有氧和肌力训练的区别，以及蛋白质和蛋白补充剂的关系。")
+    responses = [
+        AgentResponse(AgentType.TRAINING, "有氧与肌力训练区别说明。", True),
+        AgentResponse(AgentType.NUTRITION, "蛋白质与蛋白补充剂关系说明。", True),
+    ]
+
+    result = asyncio.run(composer.compose_result(req, responses))
+
+    assert result.content == "合并后的自洽回答。"
+    assert len(client.calls) == 1
+    call = client.calls[0]
+    assert call["max_tokens"] >= 2000
+    assert call.get("extra_body") == {"thinking": {"type": "disabled"}}
+    assert "互相推辞" in call["messages"][0]["content"]
+
+
+def test_parallel_collaboration_injects_anti_disclaimer_note_and_restraint_prompt():
+    captured_contexts = []
+
+    class RecordingAgent(TrainingAgent):
+        async def handle(self, req: Request) -> AgentResponse:
+            captured_contexts.append((self.agent_type, req.message, req.context))
+            return AgentResponse(self.agent_type, f"{self.agent_type.value} ok", True)
+
+    orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
+    t_agent = RecordingAgent(FakeClient(), "test")
+    n_agent = RecordingAgent(FakeClient(), "test")
+    n_agent.agent_type = AgentType.NUTRITION
+    orchestrator._pool = {
+        AgentType.GENERAL: [GeneralAgent(FakeClient(), "test")],
+        AgentType.TRAINING: [t_agent],
+        AgentType.NUTRITION: [n_agent],
+        AgentType.ESCALATION: [EscalationAgent(FakeClient(), "test")],
+    }
+    compose_resp = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="统一汇总输出")],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=80, output_tokens=30),
+    )
+    orchestrator._composer = ResponseComposer(FakeClient(response=compose_resp), "test")
+    orchestrator._shared_tools = {}
+    orchestrator._skill_manager = None
+    orchestrator._recent_tool_traces = []
+
+    req = make_request(
+        message="请分别解释有氧和肌力训练的区别，以及蛋白质和蛋白补充剂的关系。",
+        intent=IntentCategory.TRAINING,
+        intent_group="training",
+    )
+    decision = orchestrator._route_decision(req)
+    assert decision.multi_agent is True
+    result = asyncio.run(orchestrator.run_parallel(req, decision))
+
+    assert result.response == "统一汇总输出"
+    assert len(captured_contexts) == 2
+    for _, _, ctx in captured_contexts:
+        assert "多专业并行协作" in ctx
+        assert "不要写" in ctx
+
+    sys_prompt = t_agent._build_system_prompt(make_request(message="刚才说错了，不是杠铃，是哑铃。"))
+    assert "仅更正前提条件" in sys_prompt
+    assert t_agent._evaluate_retrieval_gate(make_request(message="刚才说错了，不是杠铃，是哑铃。")) == (False, "pure_correction_exempt")
+    assert t_agent._evaluate_retrieval_gate(make_request(message="我是刚开始训练的人，只有哑铃。")) == (False, "pure_background_exempt")
+    assert t_agent._evaluate_retrieval_gate(make_request(message="刚才说错了，不是杠铃，是哑铃，哑铃划船要点有哪些？"))[0] is True
+    assert t_agent._evaluate_retrieval_gate(make_request(message="我刚入门只有哑铃，应该怎么练背？"))[0] is True
+
+
+def test_agent_span_records_retrieval_gating_decision_and_reason():
+    from monitor.tracing import RequestTrace, trace_context
+
+    fake_resp = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="收到，已更新为哑铃，请问具体想了解哪个动作？")],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=60, output_tokens=20),
+    )
+    agent = TrainingAgent(FakeClient(response=fake_resp), "test-model")
+    trace = RequestTrace(request_id="req-p0-gate")
+    with trace_context(trace):
+        resp = asyncio.run(agent.handle(make_request(message="刚才说错了，不是杠铃，是哑铃。")))
+
+    assert resp.success is True
+    assert resp.tools_used == []
+    agent_spans = [s for s in trace.spans if s.name == "agent:training"]
+    assert len(agent_spans) == 1
+    assert agent_spans[0].attributes["retrieval_required"] is False
+    assert agent_spans[0].attributes["retrieval_gating_reason"] == "pure_correction_exempt"
+

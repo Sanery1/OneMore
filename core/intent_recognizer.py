@@ -260,6 +260,21 @@ class IntentRecognizer:
         llm_called: bool,
         llm_failed: bool = False,
     ) -> None:
+        analysis_questions = (
+            [
+                {
+                    "text": q.text,
+                    "topic": q.topic,
+                    "kind": q.kind,
+                    "needs_clarification": q.needs_clarification,
+                    "health_assessment": q.health_assessment,
+                    "calculation_tool": q.calculation_tool,
+                }
+                for q in result.analysis.questions
+            ]
+            if result.analysis is not None
+            else []
+        )
         span.update_attributes({
             "cache_hit": cache_hit,
             "llm_called": llm_called,
@@ -272,6 +287,9 @@ class IntentRecognizer:
             "embedding_source": result.embedding_source,
             "entities": result.entities,
             "reasoning": result.reasoning,
+            "has_analysis": result.analysis is not None,
+            "analysis_question_count": len(analysis_questions),
+            "analysis_questions": analysis_questions,
         })
 
     async def recognize(
@@ -479,6 +497,13 @@ fitness_general仅负责身体活动的一般概念、日常习惯及主题不�
 
 示例:
 {examples}
+
+切分与门控边界示例（示范 questions 切分与空列表边界）：
+  消息: "刚才说错了，不是杠铃，是哑铃。" → {{"intent":"training","analysis":{{"questions":[],"entities":{{"equipment":["哑铃"]}}}}}}
+  消息: "我刚入门，每周练3次，家里只有哑铃。" → {{"intent":"training","analysis":{{"questions":[],"entities":{{"experience":["刚入门"],"equipment":["哑铃"]}}}}}}
+  消息: "有氧和肌力有什么区别，另外蛋白粉是什么？" → {{"intent":"training","analysis":{{"questions":[{{"text":"有氧和肌力有什么区别","topic":"training","kind":"knowledge","needs_clarification":false,"health_assessment":false,"calculation_tool":null}},{{"text":"蛋白粉是什么","topic":"nutrition","kind":"knowledge","needs_clarification":false,"health_assessment":false,"calculation_tool":null}}]}}}}
+  消息: "蛋白粉对睡眠和训练恢复有什么影响？" → {{"intent":"nutrition","analysis":{{"questions":[{{"text":"蛋白粉对睡眠和训练恢复有什么影响？","topic":"nutrition","kind":"knowledge","needs_clarification":false,"health_assessment":false,"calculation_tool":null}}]}}}}
+  消息: "身高178厘米体重72公斤算一下BMI" → {{"intent":"fitness_general","analysis":{{"questions":[{{"text":"身高178厘米体重72公斤算一下BMI","topic":"general","kind":"calculation","needs_clarification":false,"health_assessment":false,"calculation_tool":"calculate_bmi"}}]}}}}
 
         {ctx}{memory_prompt_ext}
         用户消息: "{message}"
