@@ -17,7 +17,16 @@ import json
 import logging
 import pathlib
 import re
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+
+from core.embeddings import EmbeddingProvider, collection_name_for_embedding
+from tooling.chunking import (
+    BaselineFixedChunker,
+    ChunkItem,
+    ChunkingStrategy,
+    build_chunking_strategy,
+    expand_parent_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,29 +37,7 @@ _CN_CHAPTER_RE = re.compile(r"^(第[一二三四五六七八九十百千0-9]+[�
 
 def chunk_text_baseline_500(text: str, chunk_size: int = 500) -> List[str]:
     """与 tooling/knowledge_base.py 完全一致的固定 500 字按句号硬切逻辑（Step 2 Before 基线）。"""
-    if len(text) <= chunk_size:
-        return [text] if text.strip() else []
-    chunks: List[str] = []
-    current = ""
-    sentences = text.replace("\n", "。").split("。")
-    sentences = [
-        sent[i : i + chunk_size]
-        for sent in sentences
-        for i in range(0, len(sent), chunk_size)
-    ]
-    for sent in sentences:
-        sent = sent.strip()
-        if not sent:
-            continue
-        if len(current) + len(sent) + 1 > chunk_size:
-            if current:
-                chunks.append(current)
-            current = sent
-        else:
-            current = f"{current}。{sent}" if current else sent
-    if current:
-        chunks.append(current)
-    return chunks
+    return BaselineFixedChunker(chunk_size=chunk_size).chunk_plain(text)
 
 
 def _infer_topic_from_name(name: str) -> str:
@@ -137,21 +124,50 @@ class LongDocKnowledgeBase:
     """
     独立隔离的长文档 ChromaDB 评测库。
 
-    使用独立的持久化路径与独立 Collection，绝不读写线上 `fitness_knowledge_v1`。
+    使用独立的持久化路径与独立 Collection，绝不读写线上 `fitness_knowledge_v1` / `fitness_knowledge_bge_m3_v2`。
+    Step 4 支持：
+      - `embedding_provider`: `BAAI/bge-m3` (1024 维) vs `local` (384 维) 按维度隔离集合；
+      - `chunking_strategy`: `baseline_500` / `sliding_window` / `heading_aware` / `parent_child`。
     """
+
+    BASE_COLLECTION_NAME = "rag_eval_longdoc_v1"
 
     def __init__(
         self,
         *,
         chroma_path: str | pathlib.Path = "./data/chroma_longdoc",
-        collection_name: str = "rag_eval_longdoc_v1",
+        collection_name: Optional[str] = None,
         chunker: Optional[Callable[[str], List[str]]] = None,
-        batch_size: int = 128,
+        chunking_strategy: Optional[Union[str, ChunkingStrategy]] = None,
+        embedding_provider: Optional[EmbeddingProvider] = None,
+        batch_size: int = 64,
     ):
         self.chroma_path = pathlib.Path(chroma_path)
         self.chroma_path.mkdir(parents=True, exist_ok=True)
-        self.collection_name = collection_name
-        self._chunker = chunker or chunk_text_baseline_500
+        self.embedding_provider = embedding_provider or EmbeddingProvider()
+        self._custom_chunker = chunker
+        if chunker is None:
+            self.chunking_strategy: ChunkingStrategy = (
+                chunking_strategy
+                if isinstance(chunking_strategy, ChunkingStrategy)
+                else build_chunking_strategy(chunking_strategy)
+            )
+        else:
+            self.chunking_strategy = BaselineFixedChunker(chunk_size=500)
+
+        if collection_name:
+            self.collection_name = collection_name
+        else:
+            base = self.BASE_COLLECTION_NAME
+            derived = collection_name_for_embedding(
+                base,
+                provider=self.embedding_provider.provider,
+                model=self.embedding_provider.model,
+                dimension=self.embedding_provider.dimension,
+            )
+            strat_name = self.chunking_strategy.name
+            self.collection_name = derived if strat_name == "baseline_500" else f"{derived}_{strat_name}"
+
         self.batch_size = max(1, batch_size)
         import chromadb
 
@@ -159,10 +175,20 @@ class LongDocKnowledgeBase:
             path=str(self.chroma_path),
             settings=chromadb.Settings(anonymized_telemetry=False),
         )
-        self._collection = self._client.get_or_create_collection(
-            name=collection_name,
-            metadata={"description": "Step 2 长文档独立隔离评测集合"},
-        )
+        self._ef = self.embedding_provider.as_chroma_ef()
+        col_kwargs: Dict[str, Any] = {
+            "name": self.collection_name,
+            "metadata": {
+                "description": "Step 2/4 长文档独立隔离评测集合",
+                "hnsw:space": "cosine",
+                "embedding_model": self.embedding_provider.model,
+                "embedding_dim": self.embedding_provider.dimension,
+                "chunking_strategy": self.chunking_strategy.name,
+            },
+        }
+        if self._ef is not None:
+            col_kwargs["embedding_function"] = self._ef
+        self._collection = self._client.get_or_create_collection(**col_kwargs)
 
     def reset_collection(self) -> None:
         """清空并重建隔离测试集合（用于更换分片策略重跑实验）。"""
@@ -170,10 +196,19 @@ class LongDocKnowledgeBase:
             self._client.delete_collection(self.collection_name)
         except Exception:
             pass
-        self._collection = self._client.get_or_create_collection(
-            name=self.collection_name,
-            metadata={"description": "Step 2 长文档独立隔离评测集合"},
-        )
+        col_kwargs: Dict[str, Any] = {
+            "name": self.collection_name,
+            "metadata": {
+                "description": "Step 2/4 长文档独立隔离评测集合",
+                "hnsw:space": "cosine",
+                "embedding_model": self.embedding_provider.model,
+                "embedding_dim": self.embedding_provider.dimension,
+                "chunking_strategy": self.chunking_strategy.name,
+            },
+        }
+        if self._ef is not None:
+            col_kwargs["embedding_function"] = self._ef
+        self._collection = self._client.get_or_create_collection(**col_kwargs)
 
     def add_documents(self, documents: Sequence[Dict[str, str]]) -> Dict[str, Any]:
         """批量切分并写入长文档，返回导入统计。"""
@@ -191,40 +226,60 @@ class LongDocKnowledgeBase:
             identity = json.dumps(["explicit", raw_id], ensure_ascii=True)
             doc_hash = hashlib.sha256(identity.encode()).hexdigest()
             version = hashlib.sha256(content.encode()).hexdigest()
-            chunks = self._chunker(content)
-            ids = [f"{doc_hash}:{i}" for i in range(len(chunks))]
-            metadatas = [
-                {
+            if self._custom_chunker is not None:
+                plain_chunks = self._custom_chunker(content)
+                chunk_items: List[ChunkItem] = [
+                    ChunkItem(content=c, chunk_index=i, total_chunks=len(plain_chunks), strategy="custom")
+                    for i, c in enumerate(plain_chunks)
+                ]
+            else:
+                chunk_items = self.chunking_strategy.chunk(content, title=title, document_id=raw_id)
+
+            doc_texts = [ci.content for ci in chunk_items]
+            ids = [f"{doc_hash}:{i}" for i in range(len(chunk_items))]
+            metadatas = []
+            for i, ci in enumerate(chunk_items):
+                meta: Dict[str, Any] = {
                     "title": title,
                     "raw_document_id": raw_id,
                     "document_id": doc_hash,
                     "version": version,
                     "chunk_index": i,
-                    "total_chunks": len(chunks),
+                    "total_chunks": len(chunk_items),
                     "topic": topic,
+                    "chunk_strategy": ci.strategy,
                 }
-                for i in range(len(chunks))
-            ]
+                if ci.heading_path:
+                    meta["heading_path"] = ci.heading_path
+                if ci.parent_id:
+                    meta["parent_id"] = ci.parent_id
+                if ci.parent_content:
+                    meta["parent_content"] = ci.parent_content
+                metadatas.append(meta)
 
-            for start in range(0, len(chunks), self.batch_size):
+            for start in range(0, len(doc_texts), self.batch_size):
                 end = start + self.batch_size
                 self._collection.upsert(
                     ids=ids[start:end],
-                    documents=chunks[start:end],
+                    documents=doc_texts[start:end],
                     metadatas=metadatas[start:end],
                 )
 
-            total_chunks += len(chunks)
+            total_chunks += len(doc_texts)
             per_doc_stats.append({
                 "document_id": raw_id,
                 "title": title,
                 "char_count": len(content),
-                "chunk_count": len(chunks),
+                "chunk_count": len(doc_texts),
+                "chunking_strategy": self.chunking_strategy.name,
             })
 
         return {
             "collection_name": self.collection_name,
             "chroma_path": str(self.chroma_path),
+            "embedding_model": self.embedding_provider.model,
+            "embedding_dim": self.embedding_provider.dimension,
+            "chunking_strategy": self.chunking_strategy.name,
             "document_count": len(per_doc_stats),
             "total_chunks": total_chunks,
             "documents": per_doc_stats,
@@ -234,9 +289,11 @@ class LongDocKnowledgeBase:
         count = self._collection.count()
         if not count:
             return []
+        is_parent_child = self.chunking_strategy.name == "parent_child"
+        n_results = min(count, min(20, max(top_k * 3, top_k + 6)) if is_parent_child else min(top_k, count))
         results = self._collection.query(
             query_texts=[query],
-            n_results=min(top_k, count),
+            n_results=n_results,
             **({"where": {"topic": topic}} if topic is not None else {}),
         )
         items: List[Dict[str, Any]] = []
@@ -246,6 +303,7 @@ class LongDocKnowledgeBase:
                 results["metadatas"][0],
                 results["distances"][0],
             ):
+                meta = meta or {}
                 items.append({
                     "title": meta.get("title", ""),
                     "content": doc,
@@ -255,8 +313,12 @@ class LongDocKnowledgeBase:
                     "raw_document_id": meta.get("raw_document_id", ""),
                     "version": meta.get("version", ""),
                     **({"topic": meta["topic"]} if "topic" in meta else {}),
+                    **({"heading_path": meta["heading_path"]} if "heading_path" in meta else {}),
+                    **({"parent_id": meta["parent_id"]} if "parent_id" in meta else {}),
+                    **({"parent_content": meta["parent_content"]} if "parent_content" in meta else {}),
+                    **({"chunk_strategy": meta["chunk_strategy"]} if "chunk_strategy" in meta else {}),
                 })
-        return items
+        return expand_parent_chunks(items, top_k=top_k)
 
     async def search_async(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
         return await asyncio.to_thread(self.search, query, top_k, topic)

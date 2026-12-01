@@ -325,47 +325,42 @@ async def default_llm_rewrite_query(
     query: str,
     n: int = 3,
     timeout_s: float = 12.0,
+    *,
+    strategy: str = "legacy",
 ) -> Tuple[List[str], int, int, Optional[str]]:
     """
-    复用与 MCPToolManager.rewrite_query() 一致的改写提示词，
+    复用 `tooling.query_rewrite` 的共享改写实现，
+    支持 `legacy`（Step 2 同质改写）与 `heterogeneous`（Step 4 三视角异构改写）。
     返回 (sub_queries, input_tokens, output_tokens, error)。
     """
-    prompt = f"""将以下用户查询改写为 {n} 个不同角度的搜索子查询，用于检索知识库。
-要求：围绕原问题实际要解释的知识，使用精简的定义、同义名称或常见描述检索；保留人物、否定、适用范围和主题。
-涉及有明确英文名称的训练、营养或补剂术语时，至少一个子查询使用其准确的标准英文名称，可与中文并列；不确定时保留原称呼，不编造翻译。
-不同角度不能偏离原问题；仅问概念时不扩展成病因诊断、危险因素、康复管理、个人计划或剂量请求。
-原始查询: "{query}"
-返回 JSON 数组，例如: ["子查询1", "子查询2", "子查询3"]"""
-    try:
-        create_kwargs: Dict[str, Any] = {
-            "model": model,
-            "max_tokens": 512,
-            "messages": [{"role": "user", "content": prompt}],
-        }
-        sig_params = inspect.signature(client.messages.create).parameters
-        if "temperature" in sig_params or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
-        ):
-            create_kwargs["temperature"] = 0.3
-        elif "extra_body" in sig_params:
-            create_kwargs["extra_body"] = {"temperature": 0.3}
+    from tooling.query_rewrite import execute_query_rewrite
 
-        resp = await asyncio.wait_for(
-            client.messages.create(**create_kwargs),
-            timeout=timeout_s,
-        )
-        in_tok = int(getattr(getattr(resp, "usage", None), "input_tokens", 0) or 0)
-        out_tok = int(getattr(getattr(resp, "usage", None), "output_tokens", 0) or 0)
-        raw = extract_text_content(resp.content)
-        s, e = raw.find("["), raw.rfind("]") + 1
-        parsed = json.loads(raw[s:e])
-        sub_queries = list(
-            dict.fromkeys([query] + [q[:2000] for q in parsed if isinstance(q, str) and q.strip()][:n])
-        )
-        return sub_queries, in_tok, out_tok, None
-    except Exception as ex:
-        logger.warning("RAG 评测 Query 改写失败，退回原查询: %s", ex)
-        return [query], 0, 0, f"{type(ex).__name__}: {ex}"
+    res = await execute_query_rewrite(
+        query,
+        strategy=strategy,
+        n=n,
+        model=model,
+        timeout_s=timeout_s,
+        anthropic_client=client,
+    )
+    return res.sub_queries, res.input_tokens, res.output_tokens, res.error
+
+
+async def heterogeneous_rewrite_query(
+    client: Any,
+    model: str,
+    query: str,
+    timeout_s: float = 12.0,
+) -> Tuple[List[str], int, int, Optional[str]]:
+    """Step 4 实验 F：三视角异构 Query 改写（原始 + 术语化 + HyDE + Step-Back）。"""
+    return await default_llm_rewrite_query(
+        client,
+        model,
+        query,
+        n=3,
+        timeout_s=timeout_s,
+        strategy="heterogeneous",
+    )
 
 
 # ── 核心评测器 ────────────────────────────────────────────────────────────────

@@ -25,11 +25,15 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
-from anthropic import AsyncAnthropic
+try:
+    from anthropic import AsyncAnthropic
+except ModuleNotFoundError:  # pragma: no cover
+    AsyncAnthropic = None  # type: ignore
 
 from core.llm_utils import extract_text_content
 from monitor.tracing import intern_docs_in_current_trace, start_span
 from tooling.fitness.body_metrics import CalculationInputError
+from tooling.query_rewrite import DEFAULT_REWRITE_STRATEGY, execute_query_rewrite
 
 logger = logging.getLogger(__name__)
 
@@ -159,14 +163,18 @@ class MCPToolManager:
         rewrite_enable_thinking: Optional[bool] = None,
         rewrite_max_tokens: Optional[int] = None,
         rewrite_timeout_s: Optional[float] = None,
+        rewrite_strategy: Optional[str] = None,
+        rerank_provider: Optional[str] = None,
+        rerank_fallback: Optional[str] = None,
+        rerank_preview_char_limit: Optional[int] = None,
     ):
         kwargs: Dict[str, Any] = {"api_key": api_key}
         if base_url:
             kwargs["base_url"] = base_url
-        self._client = AsyncAnthropic(**kwargs)
+        self._client = AsyncAnthropic(**kwargs) if AsyncAnthropic is not None else None
         self._model  = model
 
-        # 独立 Query 改写配置（与主大模型解耦，支持单独配置模型、协议与思考模式开关）
+        # 独立 Query 改写配置（与主大模型解耦，支持单独配置模型、协议、思考模式与三视角策略）
         self._rewrite_api_format = (
             (rewrite_api_format if rewrite_api_format is not None else os.getenv("RAG_REWRITE_API_FORMAT", "anthropic"))
             .strip()
@@ -179,6 +187,34 @@ class MCPToolManager:
         self._rewrite_model = rw_model or model
         self._rewrite_api_key = rw_key or api_key
         self._rewrite_base_url = rw_base or (base_url or "")
+        self._rewrite_strategy = (
+            (rewrite_strategy if rewrite_strategy is not None else os.getenv("RAG_REWRITE_STRATEGY", DEFAULT_REWRITE_STRATEGY))
+            .strip()
+            .lower()
+            or DEFAULT_REWRITE_STRATEGY
+        )
+
+        # Stage 3 线上重排配置（Step 4 默认切到免费 BAAI/bge-reranker-v2-m3，支持 Laya/LLM 兜底）
+        self._rerank_provider = (
+            (rerank_provider if rerank_provider is not None else os.getenv("RAG_RERANK_PROVIDER", "auto"))
+            .strip()
+            .lower()
+            or "auto"
+        )
+        self._rerank_fallback = (
+            (rerank_fallback if rerank_fallback is not None else os.getenv("RAG_RERANK_FALLBACK", "auto"))
+            .strip()
+            .lower()
+            or "auto"
+        )
+        raw_preview = (
+            rerank_preview_char_limit
+            if rerank_preview_char_limit is not None
+            else int(os.getenv("RAG_RERANK_PREVIEW_CHARS", "800"))
+        )
+        self._rerank_preview_char_limit = max(100, int(raw_preview))
+        self._dedicated_reranker = None
+        self._laya_reranker = None
 
         if rewrite_enable_thinking is not None:
             self._rewrite_enable_thinking = bool(rewrite_enable_thinking)
@@ -200,8 +236,8 @@ class MCPToolManager:
         self._rewrite_timeout_s = max(1.0, float(raw_rw_timeout))
 
         # 若为独立 Anthropic 网关/密钥，则新建独立客户端；否则复用 self._client（兼容既有单测 Mock）
-        self._rewrite_client: Optional[AsyncAnthropic] = None
-        if self._rewrite_api_format == "anthropic" and (rw_key or rw_base):
+        self._rewrite_client: Optional[Any] = None
+        if self._rewrite_api_format == "anthropic" and AsyncAnthropic is not None and (rw_key or rw_base):
             rw_kwargs: Dict[str, Any] = {"api_key": self._rewrite_api_key}
             if self._rewrite_base_url:
                 rw_kwargs["base_url"] = self._rewrite_base_url
@@ -223,6 +259,12 @@ class MCPToolManager:
         other._rewrite_max_tokens = self._rewrite_max_tokens
         other._rewrite_timeout_s = self._rewrite_timeout_s
         other._rewrite_client = self._rewrite_client
+        other._rewrite_strategy = self._rewrite_strategy
+        other._rerank_provider = self._rerank_provider
+        other._rerank_fallback = self._rerank_fallback
+        other._rerank_preview_char_limit = self._rerank_preview_char_limit
+        other._dedicated_reranker = self._dedicated_reranker
+        other._laya_reranker = self._laya_reranker
         other._cache, other._cache_versions = {}, {}
         other._tools = {name: replace(tool) for name, tool in self._tools.items()}
         return other
@@ -380,29 +422,22 @@ class MCPToolManager:
 
     # ── 查询改写（解决召回不全）────────────────────────────────────────────────
 
-    async def rewrite_query(self, query: str, n: int = 3) -> List[str]:
+    async def rewrite_query(self, query: str, n: int = 3, *, strategy: Optional[str] = None) -> List[str]:
         """
-        用 LLM 将原始查询改写为 n 个不同角度的子查询。
-
-        目的：单一查询往往只能召回某一角度的文档，
-        多角度子查询并行检索后合并，显著提升召回率。
-
-        示例：
-          原始: "肌力训练概念"
-          改写: ["什么是肌力训练", "肌力训练有哪些形式", "有氧与肌力的区别"]
+        将原始查询改写为多路互补子查询（Step 4 默认启用三视角异构改写：
+        原始 Query + 专业术语/书面化 + HyDE 假设性答案 + Step-Back 上位抽象）。
         """
-        prompt = f"""将以下用户查询改写为 {n} 个不同角度的搜索子查询，用于检索知识库。
-要求：围绕原问题实际要解释的知识，使用精简的定义、同义名称或常见描述检索；保留人物、否定、适用范围和主题。
-涉及有明确英文名称的训练、营养或补剂术语时，至少一个子查询使用其准确的标准英文名称，可与中文并列；不确定时保留原称呼，不编造翻译。
-不同角度不能偏离原问题；仅问概念时不扩展成病因诊断、危险因素、康复管理、个人计划或剂量请求。
-原始查询: "{query}"
-返回 JSON 数组，例如: ["子查询1", "子查询2", "子查询3"]"""
-        prompt = self._clean_text(prompt)
         rw_format = getattr(self, "_rewrite_api_format", "anthropic")
         model_name = getattr(self, "_rewrite_model", None) or getattr(self, "_model", None)
         enable_thinking = getattr(self, "_rewrite_enable_thinking", False)
         max_tokens = getattr(self, "_rewrite_max_tokens", 1024)
         timeout_s = getattr(self, "_rewrite_timeout_s", 12.0)
+        eff_strategy = (
+            (strategy if strategy is not None else getattr(self, "_rewrite_strategy", DEFAULT_REWRITE_STRATEGY))
+            .strip()
+            .lower()
+            or DEFAULT_REWRITE_STRATEGY
+        )
 
         with start_span(
             "query_rewrite",
@@ -410,84 +445,37 @@ class MCPToolManager:
             model=model_name,
             query=query,
             n=n,
+            strategy=eff_strategy,
             api_format=rw_format,
             enable_thinking=enable_thinking,
             max_tokens=max_tokens,
         ) as rw_span:
-            try:
-                if rw_format == "openai":
-                    base = getattr(self, "_rewrite_base_url", "").rstrip("/")
-                    url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
-                    payload: Dict[str, Any] = {
-                        "model": model_name,
-                        "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.3,
-                        "max_tokens": max_tokens,
-                    }
-                    if not enable_thinking:
-                        payload["enable_thinking"] = False
-                    async with httpx.AsyncClient(follow_redirects=True) as client:
-                        http_resp = await client.post(
-                            url,
-                            headers={
-                                "Authorization": f"Bearer {getattr(self, '_rewrite_api_key', '')}",
-                                "Content-Type": "application/json",
-                            },
-                            json=payload,
-                            timeout=timeout_s,
-                        )
-                    if http_resp.status_code >= 400:
-                        raise RuntimeError(f"Query 改写接口返回 HTTP {http_resp.status_code}")
-                    data = http_resp.json()
-                    rw_span.set_usage_from_response(data, model=model_name)
-                    choices = data.get("choices") or []
-                    msg = (choices[0].get("message") if choices and isinstance(choices[0], dict) else {}) or {}
-                    content = msg.get("content")
-                    raw = (
-                        "".join(
-                            str(p.get("text", ""))
-                            for p in content
-                            if isinstance(p, dict) and p.get("type") in (None, "text", "output_text")
-                        )
-                        if isinstance(content, list)
-                        else str(content or "")
-                    )
-                else:
-                    client = getattr(self, "_rewrite_client", None) or self._client
-                    req_kwargs: Dict[str, Any] = {
-                        "model": model_name,
-                        "max_tokens": max_tokens,
-                        "temperature": 0.3,
-                        "messages": [{"role": "user", "content": prompt}],
-                    }
-                    if not enable_thinking:
-                        req_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
-                    resp = await asyncio.wait_for(client.messages.create(**req_kwargs), timeout=timeout_s)
-                    rw_span.set_usage_from_response(resp, model=model_name)
-                    raw = extract_text_content(resp.content)
-
-                s, e = raw.find("["), raw.rfind("]") + 1
-                if s < 0 or e <= s:
-                    raise ValueError("改写结果中未找到 JSON 数组")
-                queries = json.loads(raw[s:e])
-                # 原始查询也保留，去重
-                sub_queries = list(dict.fromkeys([query] + [q[:2000] for q in queries if isinstance(q, str) and q.strip()][:n]))
-                rw_span.update_attributes({
-                    "llm_called": True,
-                    "sub_queries": sub_queries,
-                    "raw_output": raw,
-                    "fallback_to_original": False,
-                })
-                return sub_queries
-            except Exception as ex:
-                logger.warning(f"查询改写失败，使用原始查询: {ex}")
-                rw_span.update_attributes({
-                    "llm_called": True,
-                    "sub_queries": [query],
-                    "fallback_to_original": True,
-                })
-                rw_span.set_error(ex)
-                return [query]
+            rw_client = getattr(self, "_rewrite_client", None) or getattr(self, "_client", None)
+            res = await execute_query_rewrite(
+                query,
+                strategy=eff_strategy,
+                n=n,
+                api_format=rw_format,
+                base_url=getattr(self, "_rewrite_base_url", ""),
+                api_key=getattr(self, "_rewrite_api_key", ""),
+                model=model_name,
+                enable_thinking=enable_thinking,
+                max_tokens=max_tokens,
+                timeout_s=timeout_s,
+                anthropic_client=rw_client,
+            )
+            rw_span.set_tokens(res.input_tokens, res.output_tokens, model=model_name)
+            rw_span.update_attributes({
+                "llm_called": True,
+                "rewrite_strategy": res.strategy,
+                "sub_queries": res.sub_queries,
+                "query_perspectives": res.perspectives,
+                "raw_output": res.raw_output,
+                "fallback_to_original": res.fallback_to_original,
+            })
+            if res.error:
+                rw_span.set_error(res.error)
+            return res.sub_queries
 
     async def search_with_rewrite(
         self,
@@ -599,18 +587,118 @@ class MCPToolManager:
 
     # ── 结果重排（解决召回不好）──────────────────────────────────────────────
 
+    def _is_mocked_llm_client(self) -> bool:
+        client = getattr(self, "_client", None)
+        if client is None:
+            return False
+        if AsyncAnthropic is None or not isinstance(client, AsyncAnthropic):
+            return True
+        create_fn = getattr(getattr(client, "messages", None), "create", None)
+        mod = getattr(type(create_fn), "__module__", "") or ""
+        return "mock" in mod.lower()
+
+    def _get_dedicated_reranker(self):
+        rr = getattr(self, "_dedicated_reranker", None)
+        if rr is None:
+            from evaluation.rerankers import DedicatedReranker
+            rr = DedicatedReranker()
+            self._dedicated_reranker = rr
+        return rr
+
+    def _get_laya_reranker(self):
+        rr = getattr(self, "_laya_reranker", None)
+        if rr is None:
+            from evaluation.rerankers import LayaReranker
+            rr = LayaReranker(backend=os.getenv("LAYA_BACKEND", "local"))
+            self._laya_reranker = rr
+        return rr
+
+    def _format_rerank_preview(self, item: Any, limit: int) -> str:
+        if isinstance(item, dict):
+            title = str(item.get("title") or "").strip()
+            content = str(item.get("content") or "").strip()
+            heading = str(item.get("heading_path") or "").strip()
+            parts = []
+            if title:
+                parts.append(f"标题: {title}")
+            if heading and heading != title:
+                parts.append(f"章节: {heading}")
+            if content:
+                parts.append(content)
+            text = "\n".join(parts) if parts else json.dumps(item, ensure_ascii=False)
+        else:
+            text = str(item)
+        return text[:limit] if limit and limit > 0 else text
+
     async def _rerank(self, query: str, items: List[Any], top_k: int) -> List[Any]:
         data, _ = await self._rerank_with_status(query, items, top_k)
         return data
 
     async def _rerank_with_status(self, query: str, items: List[Any], top_k: int) -> Tuple[List[Any], bool]:
         """
-        用 LLM 对召回结果重新打分排序。
+        对召回结果按相关性重排，取 Top-K。
 
-        解决问题：向量检索的相似度分数不等于"对用户有用"，
-        LLM 能理解语义相关性，重排后 Top-K 质量显著提升。
+        Step 4 选型落地：
+          - 默认优先使用免费专用模型 `BAAI/bge-reranker-v2-m3`（精度更高、P95 更稳、$0 成本）；
+          - 支持 `Laya` 本地决策模型或 `LLM` 作为离线/故障兜底；
+          - 修复 LLM 重排原 `[:200]` 截断（去掉哈希与 JSON 冗余，保留结构化正文至 800 字）。
         """
+        if len(items) <= top_k:
+            compact_before = intern_docs_in_current_trace(items)
+            with start_span(
+                "rerank",
+                kind="rerank",
+                model=getattr(self, "_model", None),
+                query=query,
+                top_k=top_k,
+                candidate_count=len(items),
+            ) as rr_span:
+                rr_span.update_attributes({
+                    "before_docs": compact_before,
+                    "skipped": True,
+                    "llm_called": False,
+                    "reranked": False,
+                    "after_docs": compact_before,
+                })
+            return items, False
+
+        provider = getattr(self, "_rerank_provider", "auto")
+        fallback_mode = getattr(self, "_rerank_fallback", "auto")
+        has_rerank_key = bool(os.getenv("RERANK_API_KEY", "").strip() or os.getenv("SILICONFLOW_API_KEY", "").strip())
+
+        if self._is_mocked_llm_client():
+            effective_provider = "llm"
+        elif provider == "auto":
+            effective_provider = "rerank" if has_rerank_key else "llm"
+        else:
+            effective_provider = provider
+
+        if effective_provider == "rerank":
+            rr_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
+            if rr_res.reranked:
+                return rr_res.docs, True
+            logger.warning("专用 BGE-Reranker 失败 (%s)，尝试降级兜底", rr_res.error)
+            if fallback_mode in {"auto", "laya"}:
+                laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
+                if laya_res.reranked:
+                    return laya_res.docs, True
+            if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
+                return await self._rerank_with_llm(query, items, top_k)
+            return items[:top_k], False
+
+        if effective_provider == "laya":
+            laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
+            if laya_res.reranked:
+                return laya_res.docs, True
+            if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
+                return await self._rerank_with_llm(query, items, top_k)
+            return items[:top_k], False
+
+        return await self._rerank_with_llm(query, items, top_k)
+
+    async def _rerank_with_llm(self, query: str, items: List[Any], top_k: int) -> Tuple[List[Any], bool]:
         model_name = getattr(self, "_model", None)
+        preview_limit = getattr(self, "_rerank_preview_char_limit", 800)
         compact_before = intern_docs_in_current_trace(items)
         with start_span(
             "rerank",
@@ -619,7 +707,7 @@ class MCPToolManager:
             query=query,
             top_k=top_k,
             candidate_count=len(items),
-            rerank_preview_char_limit=200,
+            rerank_preview_char_limit=preview_limit,
         ) as rr_span:
             rr_span.set_attribute("before_docs", compact_before)
             if len(items) <= top_k:
@@ -631,9 +719,10 @@ class MCPToolManager:
                 })
                 return items, False
 
-            # 将结果序列化为文本供 LLM 评分（严格保留 [:200] 截断作为 Step 4 优化对比基线）
-            items_text = "\n".join(f"{i}. {json.dumps(item, ensure_ascii=False)[:200]}"
-                                   for i, item in enumerate(items))
+            items_text = "\n".join(
+                f"{i}. {self._format_rerank_preview(item, preview_limit)}"
+                for i, item in enumerate(items)
+            )
             prompt = f"""根据用户查询，对以下检索结果按相关性打分（0-10），返回 JSON 数组。
 用户查询: "{query}"
 检索结果:

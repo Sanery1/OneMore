@@ -1065,6 +1065,31 @@ async def e2e_evaluation_dashboard():
     return HTMLResponse(content=html)
 
 
+@app.get("/eval/ablation/latest", tags=["Observability"])
+async def get_latest_ablation_report():
+    """读取最新一份 Step 4 Before vs After 消融实验报告 JSON（供 /dashboard/ablation 实时刷新）。"""
+    report = _load_json_file_optional(
+        os.getenv("EVAL_ABLATION_REPORT_PATH", "./data/eval/ablation_reports/latest.json")
+    )
+    return {"available": report is not None, "report": report}
+
+
+@app.get("/dashboard/ablation", response_class=HTMLResponse, tags=["Observability"])
+async def ablation_evaluation_dashboard():
+    """在线白皮书风 Step 4 RAG 优化 Before vs After 对比报告大屏（第 4 期）。"""
+    from evaluation.ablation_dashboard import render_ablation_dashboard_html
+
+    report = _load_json_file_optional(
+        os.getenv("EVAL_ABLATION_REPORT_PATH", "./data/eval/ablation_reports/latest.json")
+    )
+    html = render_ablation_dashboard_html(
+        report,
+        mode="online",
+        api_endpoint="/eval/ablation/latest",
+    )
+    return HTMLResponse(content=html)
+
+
 @app.get("/metrics")
 async def prometheus_metrics():
     """Prometheus 指标入口。"""
@@ -1307,7 +1332,11 @@ class MCPCallInput(BaseModel):
 async def embedding_status():
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
-    return _orchestrator._intent_recognizer._embedding.status()
+    intent_status = dict(_orchestrator._intent_recognizer._embedding.status())
+    tool = _tool_manager._tools.get("knowledge_search") if _tool_manager else None
+    if tool is not None and hasattr(tool.handler, "__self__") and hasattr(tool.handler.__self__, "embedding_status"):
+        intent_status["rag_knowledge_base"] = tool.handler.__self__.embedding_status()
+    return intent_status
 
 
 @app.get("/integrations/mcp", tags=["MCP"])

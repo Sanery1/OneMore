@@ -18,9 +18,20 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import chromadb
+
+from core.embeddings import (
+    EmbeddingProvider,
+    collection_name_for_embedding,
+)
+from tooling.chunking import (
+    BaselineFixedChunker,
+    ChunkingStrategy,
+    build_chunking_strategy,
+    expand_parent_chunks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +40,13 @@ class KnowledgeBase:
     """
     基于 ChromaDB 的 RAG 知识库。
 
-    ChromaDB 内置了 Embedding 模型（all-MiniLM-L6-v2），
-    调用 add() 时自动生成向量，query() 时自动做语义匹配。
-    不需要额外调用 Anthropic Embeddings API。
+    Step 4 重构特性：
+      1. 统一 EmbeddingProvider：默认优先使用免费 `BAAI/bge-m3`（1024 维，cosine 空间），
+         本地 `all-MiniLM-L6-v2`（384 维）退居离线/远端故障兜底；
+      2. Collection 按 Embedding 模型与维度严格隔离（`fitness_knowledge_bge_m3_v2` vs `fitness_knowledge_v1`），
+         杜绝 1024 维与 384 维写入同一集合；
+      3. 可插拔分片策略 `ChunkingStrategy`（baseline_500 / sliding_window / heading_aware / parent_child），
+         支持 Small-to-Big 父子分块自动回填。
     """
 
     COLLECTION_NAME = "fitness_knowledge_v1"
@@ -42,10 +57,28 @@ class KnowledgeBase:
         chroma_host: str = "localhost",
         chroma_port: int = 8000,
         chroma_path: str = "./data/chroma",
+        *,
+        embedding_provider: Optional[EmbeddingProvider] = None,
+        chunking_strategy: Optional[Union[str, ChunkingStrategy]] = None,
+        collection_name: Optional[str] = None,
     ):
-        # 优先连接独立 ChromaDB 服务；默认 embedding_function 在客户端生成向量。
         self._write_lock = threading.RLock()
         self._use_server = False
+        self._embedding_provider = embedding_provider or EmbeddingProvider()
+        self._chunking: ChunkingStrategy = (
+            chunking_strategy
+            if isinstance(chunking_strategy, ChunkingStrategy)
+            else build_chunking_strategy(chunking_strategy)
+        )
+        self._collection_name = collection_name or collection_name_for_embedding(
+            self.COLLECTION_NAME,
+            provider=self._embedding_provider.provider,
+            model=self._embedding_provider.model,
+            dimension=self._embedding_provider.dimension,
+        )
+        self._fallback_collection_name = self.COLLECTION_NAME
+        self._fallback_collection = None
+
         try:
             # HttpClient 默认也会初始化 ChromaDB telemetry；显式关闭避免 posthog 兼容性错误日志。
             self._client = chromadb.HttpClient(
@@ -65,27 +98,91 @@ class KnowledgeBase:
                 settings=chromadb.Settings(anonymized_telemetry=False),
             )
 
-        # 不传 embedding_function 时使用 ChromaDB 客户端默认模型；
-        # Docker 已预下载模型，本地运行首次使用可能触发下载。
-        self._collection = self._client.get_or_create_collection(
-            name=self.COLLECTION_NAME,
-            metadata={"description": "FitQNA 健身知识库"},
-        )
+        self._ef = self._embedding_provider.as_chroma_ef()
+        col_meta = {
+            "description": "FitQNA 健身知识库",
+            "hnsw:space": "cosine",
+            "embedding_model": self._embedding_provider.model,
+            "embedding_dim": self._embedding_provider.dimension,
+            "chunking_strategy": self._chunking.name,
+        }
+        try:
+            self._collection = self._get_or_create_collection(
+                self._collection_name,
+                embedding_function=self._ef,
+                metadata=col_meta,
+            )
+        except Exception as ex:
+            if self._embedding_provider.configured_provider == "auto" and self._embedding_provider.is_remote:
+                logger.warning("远端 Embedding 初始化集合失败，回退本地隔离集合 (%s): %s", self.COLLECTION_NAME, ex)
+                self._embedding_provider = EmbeddingProvider(provider="local")
+                self._ef = None
+                self._collection_name = self.COLLECTION_NAME
+                self._collection = self._get_or_create_collection(
+                    self._collection_name,
+                    embedding_function=None,
+                    metadata={"description": "FitQNA 健身知识库", "hnsw:space": "cosine"},
+                )
+            else:
+                raise
 
         # 如果知识库为空，导入默认文档
         seed_demo = os.getenv("ECHOMIND_SEED_DEMO_DOCS", "true").lower() in {"1", "true", "yes"}
         if os.getenv("ECHOMIND_ENV", "development").lower() != "production" and seed_demo and self._collection.count() == 0:
-            self._load_default_docs()
+            try:
+                self._load_default_docs()
+            except Exception as ex:
+                if self._embedding_provider.configured_provider == "auto" and self._embedding_provider.is_remote:
+                    logger.warning("远端 Embedding 导入示例知识失败，降级使用本地隔离集合: %s", ex)
+                    self._embedding_provider = EmbeddingProvider(provider="local")
+                    self._ef = None
+                    self._collection_name = self.COLLECTION_NAME
+                    self._collection = self._get_or_create_collection(
+                        self._collection_name,
+                        embedding_function=None,
+                        metadata={"description": "FitQNA 健身知识库", "hnsw:space": "cosine"},
+                    )
+                    if self._collection.count() == 0:
+                        self._load_default_docs()
+                else:
+                    raise
+
+    def _get_or_create_collection(self, name: str, *, embedding_function: Any, metadata: Dict[str, Any]):
+        kwargs: Dict[str, Any] = {"name": name, "metadata": metadata}
+        if embedding_function is not None:
+            kwargs["embedding_function"] = embedding_function
+        return self._client.get_or_create_collection(**kwargs)
+
+    def _get_local_fallback_collection(self):
+        if self._fallback_collection is not None:
+            return self._fallback_collection
+        if not hasattr(self, "_client"):
+            return None
+        col = self._get_or_create_collection(
+            self._fallback_collection_name,
+            embedding_function=None,
+            metadata={"description": "FitQNA 健身知识库（本地兜底集合）", "hnsw:space": "cosine"},
+        )
+        seed_demo = os.getenv("ECHOMIND_SEED_DEMO_DOCS", "true").lower() in {"1", "true", "yes"}
+        if os.getenv("ECHOMIND_ENV", "development").lower() != "production" and seed_demo and col.count() == 0:
+            path = Path(__file__).resolve().parents[1] / "knowledge" / "fitness_knowledge.json"
+            documents = json.loads(path.read_text(encoding="utf-8"))["documents"]
+            self._upsert_to_collection(col, documents, strategy=BaselineFixedChunker(chunk_size=500))
+        self._fallback_collection = col
+        return col
+
+    def embedding_status(self) -> Dict[str, Any]:
+        provider = getattr(self, "_embedding_provider", None)
+        chunker = getattr(self, "_chunking", None)
+        return {
+            **(provider.status() if provider is not None else {"provider": "local", "model": "all-MiniLM-L6-v2", "dimension": 384}),
+            "collection_name": getattr(self, "_collection_name", self.COLLECTION_NAME),
+            "chunking_strategy": chunker.name if chunker is not None else "baseline_500",
+        }
 
     # ── 文档管理 ──────────────────────────────────────────────────────────────
 
-    def add_documents(self, documents: List[Dict[str, str]]) -> int:
-        """
-        批量导入文档到知识库。
-
-        documents 格式: [{"title": "...", "content": "..."}, ...]
-        长文档会自动切片（每片 500 字）。
-        """
+    def _prepare_documents(self, documents: List[Dict[str, str]]) -> Dict[str, tuple]:
         # 相同文档身份在同一批次只采用最后一个版本，避免重复 ID。
         prepared = {}
         for doc in documents:
@@ -104,38 +201,84 @@ class KnowledgeBase:
             if topic is not None and (not isinstance(topic, str) or topic not in self.TOPICS):
                 raise ValueError("topic 必须是 general、training 或 nutrition")
             prepared[identity] = (title, content, bool(doc.get("document_id")), topic)
+        return prepared
 
+    def _upsert_to_collection(
+        self,
+        collection: Any,
+        documents: List[Dict[str, str]],
+        *,
+        strategy: Optional[ChunkingStrategy] = None,
+    ) -> int:
+        prepared = self._prepare_documents(documents)
+        chunker = strategy or getattr(self, "_chunking", None)
+        use_legacy_method = chunker is None or isinstance(chunker, BaselineFixedChunker)
         count = 0
         with self._write_lock:
             for identity, (title, content, explicit, topic) in prepared.items():
                 document_id = hashlib.sha256(identity.encode()).hexdigest()
-                chunks = self._chunk_text(content, chunk_size=500)
+                if use_legacy_method:
+                    raw_chunks = self._chunk_text(content, chunk_size=500)
+                    chunk_items = None
+                    doc_texts = raw_chunks
+                else:
+                    chunk_items = chunker.chunk(content, title=title, document_id=document_id)
+                    doc_texts = [ci.content for ci in chunk_items]
+
                 version = hashlib.sha256(content.encode()).hexdigest()
-                ids = [f"{document_id}:{i}" for i in range(len(chunks))]
-                existing = self._collection.get(where={"document_id": document_id}, include=["metadatas"])
+                ids = [f"{document_id}:{i}" for i in range(len(doc_texts))]
+                existing = collection.get(where={"document_id": document_id}, include=["metadatas"])
                 old_ids = set(existing["ids"])
                 # 仅迁移归属可验证的旧身份；旧显式 ID 与 title: 前缀冲突时保留旧记录供核验。
-                kind, value = json.loads(identity)
+                _, value = json.loads(identity)
                 legacy_identity = value if explicit else f"title:{title}"
                 if not explicit or not value.startswith("title:"):
                     legacy_id = hashlib.sha256(legacy_identity.encode()).hexdigest()
-                    previous = self._collection.get(where={"document_id": legacy_id}, include=["metadatas"])
+                    previous = collection.get(where={"document_id": legacy_id}, include=["metadatas"])
                     old_ids.update(i for i, meta in zip(previous["ids"], previous["metadatas"])
                                    if (meta or {}).get("title") == title)
                 if not explicit:
                     # 兼容旧版只有 title/chunk_index 元数据的片段。
-                    legacy = self._collection.get(where={"title": title}, include=["metadatas"])
+                    legacy = collection.get(where={"title": title}, include=["metadatas"])
                     old_ids.update(i for i, meta in zip(legacy["ids"], legacy["metadatas"])
                                    if not (meta or {}).get("document_id"))
-                self._collection.upsert(ids=ids, documents=chunks, metadatas=[
-                    {"title": title, "document_id": document_id, "version": version,
-                     "chunk_index": i, "total_chunks": len(chunks),
-                     **({"topic": topic} if topic is not None else {})} for i in range(len(chunks))
-                ])
+
+                metadatas = []
+                for i in range(len(doc_texts)):
+                    meta: Dict[str, Any] = {
+                        "title": title,
+                        "document_id": document_id,
+                        "version": version,
+                        "chunk_index": i,
+                        "total_chunks": len(doc_texts),
+                    }
+                    if topic is not None:
+                        meta["topic"] = topic
+                    if chunk_items is not None:
+                        ci = chunk_items[i]
+                        meta["chunk_strategy"] = ci.strategy
+                        if ci.heading_path:
+                            meta["heading_path"] = ci.heading_path
+                        if ci.parent_id:
+                            meta["parent_id"] = ci.parent_id
+                        if ci.parent_content:
+                            meta["parent_content"] = ci.parent_content
+                    metadatas.append(meta)
+
+                collection.upsert(ids=ids, documents=doc_texts, metadatas=metadatas)
                 stale = old_ids - set(ids)
                 if stale:
-                    self._collection.delete(ids=list(stale))
-                count += len(chunks)
+                    collection.delete(ids=list(stale))
+                count += len(doc_texts)
+        return count
+
+    def add_documents(self, documents: List[Dict[str, str]]) -> int:
+        """
+        批量导入文档到知识库。
+
+        documents 格式: [{"title": "...", "content": "..."}, ...]
+        """
+        count = self._upsert_to_collection(self._collection, documents)
         logger.info("知识库写入 %s 个文档片段", count)
         return count
 
@@ -143,22 +286,16 @@ class KnowledgeBase:
         """异步导入文档；ChromaDB 客户端为同步实现，因此放入线程池执行。"""
         return await asyncio.to_thread(self.add_documents, documents)
 
-    def search(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
-        """
-        语义检索：根据 query 返回最相关的文档片段。
-
-        ChromaDB 内部自动将 query 转为向量，与存储的文档向量做余弦相似度匹配。
-        """
-        if type(top_k) is not int or not 1 <= top_k <= 20:
-            raise ValueError("top_k 必须是 1–20 的整数")
-        if topic is not None and (not isinstance(topic, str) or topic not in self.TOPICS):
-            raise ValueError("topic 必须是 general、training 或 nutrition")
-        count = self._collection.count()
+    def _query_collection(self, collection: Any, query: str, top_k: int, topic: Optional[str]) -> List[Dict[str, Any]]:
+        count = collection.count()
         if not count:
             return []
-        results = self._collection.query(
+        chunker = getattr(self, "_chunking", None)
+        is_parent_child = getattr(chunker, "name", "") == "parent_child"
+        n_results = min(count, min(20, max(top_k * 3, top_k + 6)) if is_parent_child else min(top_k, count))
+        results = collection.query(
             query_texts=[query],
-            n_results=min(top_k, count),
+            n_results=n_results,
             **({"where": {"topic": topic}} if topic is not None else {}),
         )
 
@@ -169,7 +306,8 @@ class KnowledgeBase:
                 results["metadatas"][0],
                 results["distances"][0],
             ):
-                items.append({
+                meta = meta or {}
+                item: Dict[str, Any] = {
                     "title":    meta.get("title", ""),
                     "content":  doc,
                     "score":    round(1.0 - dist, 4),  # ChromaDB 返回距离，转为相似度
@@ -177,9 +315,35 @@ class KnowledgeBase:
                     "document_id": meta.get("document_id", ""),
                     "version": meta.get("version", ""),
                     **({"topic": meta["topic"]} if "topic" in meta else {}),
-                })
+                    **({"heading_path": meta["heading_path"]} if "heading_path" in meta else {}),
+                    **({"parent_id": meta["parent_id"]} if "parent_id" in meta else {}),
+                    **({"parent_content": meta["parent_content"]} if "parent_content" in meta else {}),
+                    **({"chunk_strategy": meta["chunk_strategy"]} if "chunk_strategy" in meta else {}),
+                }
+                items.append(item)
+        return expand_parent_chunks(items, top_k=top_k)
 
-        return items
+    def search(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
+        """
+        语义检索：根据 query 返回最相关的文档片段。
+
+        若当前使用远端 Embedding（如 BGE-M3）且远端临时不可用，自动切换至独立本地 384 维兜底集合，
+        绝不在同一 Collection 内混用不同维度向量。
+        """
+        if type(top_k) is not int or not 1 <= top_k <= 20:
+            raise ValueError("top_k 必须是 1–20 的整数")
+        if topic is not None and (not isinstance(topic, str) or topic not in self.TOPICS):
+            raise ValueError("topic 必须是 general、training 或 nutrition")
+        try:
+            return self._query_collection(self._collection, query, top_k, topic)
+        except Exception as ex:
+            provider = getattr(self, "_embedding_provider", None)
+            if provider is not None and provider.is_remote and provider.configured_provider == "auto":
+                logger.warning("远端 Embedding 检索异常，切换本地隔离兜底集合 (%s): %s", self._fallback_collection_name, ex)
+                fallback_col = self._get_local_fallback_collection()
+                if fallback_col is not None:
+                    return self._query_collection(fallback_col, query, top_k, topic)
+            raise
 
     async def search_async(self, query: str, top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
         """异步检索；ChromaDB 客户端为同步实现，因此放入线程池执行。"""

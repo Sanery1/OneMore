@@ -124,6 +124,64 @@ class BaseReranker(ABC):
 
 # ── 1. 大模型（LLM）重排器 ────────────────────────────────────────────────────
 
+class _HttpxAnthropicMessages:
+    def __init__(self, client: "_HttpxAnthropicClient") -> None:
+        self._owner = client
+
+    async def create(self, **kwargs: Any) -> Any:
+        from types import SimpleNamespace
+
+        base = self._owner.base_url.rstrip("/") or "https://api.anthropic.com"
+        url = base if base.endswith("/v1/messages") else f"{base}/v1/messages"
+        payload: Dict[str, Any] = {
+            "model": kwargs["model"],
+            "max_tokens": kwargs.get("max_tokens", 2048),
+            "messages": kwargs["messages"],
+        }
+        if "temperature" in kwargs:
+            payload["temperature"] = kwargs["temperature"]
+        if isinstance(kwargs.get("extra_body"), dict):
+            payload.update(kwargs["extra_body"])
+
+        resp = await self._owner.http.post(
+            url,
+            headers={
+                "x-api-key": self._owner.api_key,
+                "anthropic-version": "2023-06-01",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        usage = body.get("usage") or {}
+        blocks = [
+            SimpleNamespace(**b) if isinstance(b, dict) else SimpleNamespace(type="text", text=str(b))
+            for b in (body.get("content") or [])
+        ]
+        return SimpleNamespace(
+            content=blocks,
+            stop_reason=body.get("stop_reason"),
+            usage=SimpleNamespace(
+                input_tokens=int(usage.get("input_tokens") or 0),
+                output_tokens=int(usage.get("output_tokens") or 0),
+            ),
+        )
+
+
+class _HttpxAnthropicClient:
+    """无 anthropic SDK 时的轻量 Anthropic HTTP 客户端兜底。"""
+
+    def __init__(self, *, api_key: str, base_url: str = "", timeout_s: float = 30.0) -> None:
+        self.api_key = api_key
+        self.base_url = base_url
+        self.http = httpx.AsyncClient(timeout=timeout_s, follow_redirects=True)
+        self.messages = _HttpxAnthropicMessages(self)
+
+    async def close(self) -> None:
+        await self.http.aclose()
+
+
 class LLMReranker(BaseReranker):
     """
     自回归大模型列表重排器。
@@ -170,15 +228,20 @@ class LLMReranker(BaseReranker):
         api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("未配置 ANTHROPIC_API_KEY，无法调用 LLM 重排器")
-        import anthropic
-
-        kwargs: Dict[str, Any] = {"api_key": api_key}
         base_url = os.getenv("ANTHROPIC_BASE_URL", "").strip()
-        if base_url:
-            kwargs["base_url"] = base_url
-        self._client = anthropic.AsyncAnthropic(**kwargs)
-        self._owns_client = True
-        return self._client
+        try:
+            import anthropic
+
+            kwargs: Dict[str, Any] = {"api_key": api_key}
+            if base_url:
+                kwargs["base_url"] = base_url
+            self._client = anthropic.AsyncAnthropic(**kwargs)
+            self._owns_client = True
+            return self._client
+        except ModuleNotFoundError:
+            self._client = _HttpxAnthropicClient(api_key=api_key, base_url=base_url)
+            self._owns_client = True
+            return self._client
 
     async def aclose(self) -> None:
         if self._owns_client and self._client is not None and hasattr(self._client, "close"):

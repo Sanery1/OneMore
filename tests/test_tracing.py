@@ -605,10 +605,10 @@ async def test_composer_fallback_marks_span_error():
     assert "composer down" in (comp_span["error"] or "")
 
 
-# ── 9. 严格保留重排 [:200] 截断基线，同时文档池保留全文 ─────────────────────────
+# ── 9. 重排截断修复（默认 800 字结构化预览）与文档池全文保留 ─────────────────────
 
 @pytest.mark.asyncio
-async def test_rerank_preserves_200_char_baseline_while_tracing_full_docs():
+async def test_rerank_fixes_200_char_truncation_while_tracing_full_docs():
     from tooling.tool_manager import MCPToolManager
 
     mgr = MCPToolManager.__new__(MCPToolManager)
@@ -621,24 +621,26 @@ async def test_rerank_preserves_200_char_baseline_while_tracing_full_docs():
 
     mgr._client = SimpleNamespace(messages=SimpleNamespace(create=capture_create))
 
-    tail_marker = "UNIQUE_TAIL_BEYOND_200_CHARS"
+    mid_marker = "VISIBLE_WITHIN_800_CHARS"
+    tail_marker = "FULL_TEXT_BEYOND_800_CHARS"
     long_items = [
-        {"title": "Doc0", "content": ("A" * 260) + tail_marker + "_0"},
-        {"title": "Doc1", "content": ("B" * 260) + tail_marker + "_1"},
-        {"title": "Doc2", "content": ("C" * 260) + tail_marker + "_2"},
+        {"title": "Doc0", "content": ("A" * 260) + mid_marker + ("X" * 600) + tail_marker + "_0"},
+        {"title": "Doc1", "content": ("B" * 260) + mid_marker + ("Y" * 600) + tail_marker + "_1"},
+        {"title": "Doc2", "content": ("C" * 260) + mid_marker + ("Z" * 600) + tail_marker + "_2"},
     ]
 
-    trace = RequestTrace(request_id="req-rerank-200", query="测试重排基线")
+    trace = RequestTrace(request_id="req-rerank-800", query="测试重排截断修复")
     with trace_context(trace):
         result_items, reranked = await mgr._rerank_with_status("测试查询", long_items, top_k=2)
 
     assert reranked is True
     assert [d["title"] for d in result_items] == ["Doc1", "Doc0"]
-    # LLM 重排 prompt 中仍然严格保持 [:200] 截断
+    # Step 4 修复 [:200] 截断后，200 字之后的关键词已对 LLM 重排可见（上限 800 字）
     assert len(captured_prompts) == 1
+    assert mid_marker in captured_prompts[0]
     assert tail_marker not in captured_prompts[0]
 
-    # Trace 中通过 documents 文档池完整保存全文，且可无损还原
+    # Trace 中通过 documents 文档池完整保存全文（包含 >800 字尾部），且可无损还原
     rec = trace.to_dict()
     rr_span = rec["spans"][0]
     assert rr_span["kind"] == "rerank"
