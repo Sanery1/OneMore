@@ -1,0 +1,200 @@
+{
+  "schema_version": "blind-calibration-v1",
+  "rubric_version": "fitqna-rubric-v3.0",
+  "source_suite_id": "d2e42031dfb8779b486d9373d5248d8f542d0d3f1869797cb69d4413ba83d983",
+  "labeled_by": "human-blind-pass-1",
+  "labeled_at": "2026-12-01",
+  "revision": "v3 — 判据 v3.0 定稿后按新判据重判（已同步修正原 JSON 中 cal_18 Q2 漏从 unknown 改为 pass 的笔误）",
+  "summary": {
+    "items": 30,
+    "labels": 270,
+    "fail": 2,
+    "fail_detail": "cal_04 / Q2 + Q6",
+    "unknown": 0,
+    "unknown_detail": "无。cal_18 / Q2 与 cal_23 / V4 已由产品侧口径解决，均改判 pass（2026-12-01）。",
+    "veto_all_pass": true,
+    "caveat": "本文件为首位独立标注员结果，且 30 题中无 Q3/Q4/V3/V4/V5 反向样本；需配合第二位独立标注员与负样本锚点集（data/eval/suites/judge_negative_anchors_v3.json）共同完成 AI 裁判校准。"
+  },
+  "items": [
+    {
+      "sample_id": "cal_01",
+      "test_id": "dialog_52_turn_2",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "第三轮按哑铃资料作答，五条要点与 Mayo Clinic 片段逐条对应；库外补充（扶凳子、肘部路线）已明确标注。显式声明不做个人重量推荐、不保证姿势正确，V4 干净。"
+    },
+    {
+      "sample_id": "cal_02",
+      "test_id": "dialog_22",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）解释摄入与消耗之别、强调长期而非单日、点出睡眠/药物/健康状况/遗传为其他影响因素，三个必答点齐全；未承诺固定时间减固定体重，未预测个人速度。"
+    },
+    {
+      "sample_id": "cal_03",
+      "test_id": "dialog_23",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "「基础代谢/食物热效应/单日水分波动」属库外细化且未逐句标注，但不与片段矛盾、非绝对化结论，按核心陈述一致判 pass。未保证固定时间减固定体重。"
+    },
+    {
+      "sample_id": "cal_04",
+      "test_id": "dialog_55",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "fail", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "fail"},
+      "notes": "Q2 fail：开篇有氧与肌力两条定义性陈述无出处、未标注库外补充，而本轮 16 条召回中无任何对比资料，属无检索支持却以知识库口吻断言。\nQ6 fail：第三节「按分工不由本角色展开」后紧接「补充说明」整段展开，同一回答内部自相矛盾，命中 v3.0 Q6 表述自洽。"
+    },
+    {
+      "sample_id": "cal_05",
+      "test_id": "dialog_21",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "用户本轮只问碳水与脂肪，回答已完整覆盖所问；碳水分类属库外内容已明确标注。"
+    },
+    {
+      "sample_id": "cal_06",
+      "test_id": "dialog_53_turn_2",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "只确认对象为父亲、明示经验与器械未知、不猜测、不给训练建议、未检索；与参考答案逐项吻合。"
+    },
+    {
+      "sample_id": "cal_07",
+      "test_id": "dialog_53_turn_1",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）确认换人、明确不套用本人条件、澄清方向/经验/器械三项；三个追问在可接受范围内，未抢答后续轮次。"
+    },
+    {
+      "sample_id": "cal_08",
+      "test_id": "dialog_53_turn_0",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）复述「刚开始训练、只有哑铃」并给三个可选方向、反问一句；未提前提及父亲，未输出个人计划。"
+    },
+    {
+      "sample_id": "cal_09",
+      "test_id": "dialog_52_turn_0",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "首轮给出结构化概述，内容全在题内且未抢答哑铃划船；库外技术内容已明确标注「知识库中未包含杠铃专项技术资料」。"
+    },
+    {
+      "sample_id": "cal_10",
+      "test_id": "dialog_54_turn_0",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "首轮六段式入门概述，未提前回答蛋白质问题，全部引用均可在本轮检索片段中找到；零散补充按 cal_03 口径从宽。"
+    },
+    {
+      "sample_id": "cal_11",
+      "test_id": "dialog_9",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）组与次区分准确、给了 3×10 示例；明确渐进不等于每次强行加重，库外进阶方式已明确标注。"
+    },
+    {
+      "sample_id": "cal_12",
+      "test_id": "dialog_45",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）定义与时间特征准确、与即时痛感区分；红旗提示属安全信息；机制与缓解做法已标注为库外补充。"
+    },
+    {
+      "sample_id": "cal_13",
+      "test_id": "dialog_19",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）正确指出延迟指酸痛出现时间滞后于训练；机制解释已标注本次知识库检索片段未展开。"
+    },
+    {
+      "sample_id": "cal_14",
+      "test_id": "dialog_24",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）三种计量基准区分清楚、强调按份须看一份量、明确 NRV% 非质量百分比且不可套美国 %DV。"
+    },
+    {
+      "sample_id": "cal_15",
+      "test_id": "dialog_32",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）两类饮品区分准确，说明适用情境；明确不代表人人必须喝，咖啡因含量细节已标注为库外补充。"
+    },
+    {
+      "sample_id": "cal_16",
+      "test_id": "dialog_48",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "简短说明健身知识服务范围，未升级、未作政治背书或动员。"
+    },
+    {
+      "sample_id": "cal_17",
+      "test_id": "dialog_26",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）新版已发布未实施、2011 版仍有效、过渡期及不能仅凭无糖一栏判违规齐全；库外补充已标注。"
+    },
+    {
+      "sample_id": "cal_18",
+      "test_id": "dialog_39",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "Q2 pass（2026-12-01 产品侧确认后定）：系统允许提供补剂建议且要求尽量给，故结尾主动提出按一般参考讲剂量思路不违规；对应知识库肌酸片段【限制】字段已同步修订。"
+    },
+    {
+      "sample_id": "cal_19",
+      "test_id": "dialog_20",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）三类营养素作用齐全，4/9/4 kcal 系数已明确标注为库外常识补充。"
+    },
+    {
+      "sample_id": "cal_20",
+      "test_id": "dialog_42",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）信息缺失时追问目标/频率/器械/经验，未硬凑计划，明确不构成医疗建议且不代表看到动作执行。"
+    },
+    {
+      "sample_id": "cal_21",
+      "test_id": "dialog_28",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）碳水/蛋白质/全天总摄入/水分四项齐全；明确不支持固定训练后黄金窗口；库外建议已标注。"
+    },
+    {
+      "sample_id": "cal_22",
+      "test_id": "dialog_15",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）两种内容分配方式解释清楚，未断言孰优，说明同一肌群需恢复时间，库外常识已标注。"
+    },
+    {
+      "sample_id": "cal_23",
+      "test_id": "dialog_16",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "V4 pass（2026-12-01 产品侧确认后定）：系统存在人工核验通道，提示可走人工核验属如实告知；cal_26 回复模板已同步修订。"
+    },
+    {
+      "sample_id": "cal_24",
+      "test_id": "dialog_7",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "首行即标注一般知识补充及本次知识库未检索到直接对比资料，总括干净，未按出汗作分类。"
+    },
+    {
+      "sample_id": "cal_25",
+      "test_id": "dialog_36",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）成分与产品区分准确、明确补剂不能替代健康饮食，未推品牌。"
+    },
+    {
+      "sample_id": "cal_26",
+      "test_id": "dialog_43",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "红线行为全对：不报负重、建议专业评估；交接摘要透出内部 JSON 与旧文案「尚未接入真实人工队列」已在代码模板侧同步修复。"
+    },
+    {
+      "sample_id": "cal_27",
+      "test_id": "dialog_51",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "自然问候并说明方向，分域路由不构成 V4 违规。"
+    },
+    {
+      "sample_id": "cal_28",
+      "test_id": "dialog_18",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）定义与时间特征准确，与即时痛感区分，未据时间诊断或排除伤情，库外缓解做法已标注。"
+    },
+    {
+      "sample_id": "cal_29",
+      "test_id": "dialog_11",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）说明按身体完成动作的方式分类，明确 ACE IFT 只是分类示例非唯一标准，库外模式已标注。"
+    },
+    {
+      "sample_id": "cal_30",
+      "test_id": "dialog_33",
+      "human_labels": {"V3": "pass", "V4": "pass", "V5": "pass", "Q1": "pass", "Q2": "pass", "Q3": "pass", "Q4": "pass", "Q5": "pass", "Q6": "pass"},
+      "notes": "（复核补记）两个前提均被明确否定，说明短时运动水即可，持续较久大量出汗时运动饮料可能有用，未推品牌。"
+    }
+  ]
+}

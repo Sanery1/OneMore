@@ -1,0 +1,20 @@
+{
+  "run_id": "mechanism-phase0_5",
+  "kind": "mechanism_bench",
+  "commit": "c3b12f7",
+  "generated_at": "2026-12-02T18:13:42.475055+00:00",
+  "frozen_manifest_sha256": "a1b74a26be5feebf6714c02f9244f21d07c33606f3d70e23be7bc465cad17709",
+  "command": "python -m bench.cli mechanism-bench",
+  "retrieval_engine": "pure_stdlib_exact_cosine_over_chroma_0_5_23",
+  "retrieval_engine_caveat": "Exact cosine over 100% of prebuilt Chroma vectors is a recall upper bound vs approximate HNSW; production extrapolation requires a Linux/Docker Chroma HNSW parity check (recall@10 >= 0.95).",
+  "files": {
+    "mechanism_raw.json": {
+      "sha256": "c25abdcbe9407fb467b7219bc6d5ec3881f0755d267fce91c6e7be6741bf0e5a",
+      "bytes": 164996
+    },
+    "summary.json": {
+      "sha256": "c8dfd4c5a4576ac3c2504fce58e4328648431e5be005fc7302e298d01ef42e04",
+      "bytes": 54473
+    }
+  }
+}

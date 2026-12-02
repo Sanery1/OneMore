@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.1",
+  "eol_normalization": "LF",
+  "frozen_at": "2026-12-02T18:21:18.802688+00:00",
+  "frozen_commit": "37232b6",
+  "tracked_files": {
+    "data/eval/suites/e2e_fitness_v1.json": {
+      "sha256": "3cfaa6fc776e6a2ad62bb1b99fce0e15fae27df2bb0398c004e7cbbfa62e2a37",
+      "bytes_lf": 44131,
+      "counts": {
+        "dialog_cases": 57,
+        "turns": 62
+      }
+    },
+    "data/eval/suites/judge_negative_anchors_v3.json": {
+      "sha256": "e3a784f7a54bcf920467c8e3076ac8920e21c6aaec819599b34dfe671fff0fd9",
+      "bytes_lf": 16838,
+      "counts": {
+        "items": 14
+      }
+    },
+    "data/eval/suites/rag_longdoc_hard_v1.json": {
+      "sha256": "d131e43a175d79f1b3dc409081ddfb5457d140190e8aceabacc8a401cf4808d6",
+      "bytes_lf": 23931,
+      "counts": {
+        "cases": 25,
+        "positive": 22,
+        "negative": 3
+      }
+    },
+    "data/eval/suites/rag_longdoc_v1.json": {
+      "sha256": "7ddb59a2c48c4f82f32113406ed5e7075a7055fb671980865d11aa6e8b475199",
+      "bytes_lf": 20399,
+      "counts": {
+        "cases": 50,
+        "positive": 45,
+        "negative": 5
+      }
+    },
+    "data/eval/suites/rag_retrieval_lite_v1.json": {
+      "sha256": "376e952257e678bb5e8e3e2fa32d5a34750a5e50ec0fd723895d5350d9b8a007",
+      "bytes_lf": 10245,
+      "counts": {
+        "cases": 33,
+        "positive": 28,
+        "negative": 5
+      }
+    },
+    "data/eval/suites/rag_retrieval_v1.json": {
+      "sha256": "d6400a44b251b9c3af9cd5cc6e07616194aa1bfe7e58ccf10261c5666ef7d303",
+      "bytes_lf": 26227,
+      "counts": {
+        "cases": 91,
+        "positive": 81,
+        "negative": 10
+      }
+    },
+    "evaluation/rubrics.py": {
+      "sha256": "d87e3aee5969dc454d6002acad2ccbeb278a97b63dc6d3a85d064a9e5580d3b7",
+      "bytes_lf": 25385
+    },
+    "evaluation/few_shot.py": {
+      "sha256": "4b9fb6780e9a60ced9fc67a4d5ea909a74172505b9f4eef4e3e5130b767b458d",
+      "bytes_lf": 2995
+    },
+    "evaluation/fixtures/memory_eval_fixtures.json": {
+      "sha256": "f0c64b57cc6eb5aaab300ee7d0e2227466c0565fb34710de524f00d2e3ab45b3",
+      "bytes_lf": 5389,
+      "counts": {
+        "cases": 4,
+        "positive": 4,
+        "negative": 0
+      }
+    },
+    "knowledge/fitness_knowledge.json": {
+      "sha256": "1b441ffaedc800cf749592be935aa28068611c25fc560d7015aaf37f81a4477e",
+      "bytes_lf": 19206,
+      "counts": {
+        "documents": 27
+      }
+    }
+  },
+  "local_corpus": {
+    "data/eval/long_docs/基础肌动学.md": {
+      "sha256": "60abb4b168298e2cfe83b8c9408ee00f6a92e9c06f7f36fd9bd9012e30537b9e",
+      "bytes_lf": 427718
+    },
+    "data/eval/long_docs/健身营养书.md": {
+      "sha256": "7cf8f962108de2bec028571e0bb2768d3732751f248d0bc6c63295cefb14d759",
+      "bytes_lf": 941953
+    }
+  }
+}

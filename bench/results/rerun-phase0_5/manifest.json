@@ -1,0 +1,18 @@
+{
+  "run_id": "rerun-phase0_5",
+  "kind": "ablate_key",
+  "commit": "c3b12f7",
+  "generated_at": "2026-12-02T17:40:47.760151+00:00",
+  "frozen_manifest_sha256": "a1b74a26be5feebf6714c02f9244f21d07c33606f3d70e23be7bc465cad17709",
+  "command": "python -m bench.cli ablate-key",
+  "files": {
+    "ablation_key.json": {
+      "sha256": "afbdd9430b153cc6e91235879801478c1786dd91f8fe3efd1c30876ecf9cba70",
+      "bytes": 13496
+    },
+    "summary.json": {
+      "sha256": "6cb3289a95bbbf67cf4c4c2af1dbafc08ea0ba8d444abe5ef2c6c2a1e83db683",
+      "bytes": 8407
+    }
+  }
+}

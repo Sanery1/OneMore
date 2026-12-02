@@ -1,0 +1,161 @@
+{
+  "generated_at": "2026-12-01T02:06:51.297719",
+  "rubric_version": "fitqna-rubric-v3.0",
+  "source_suite_id": "d2e42031dfb8779b486d9373d5248d8f542d0d3f1869797cb69d4413ba83d983",
+  "targets": {
+    "agreement_target": 0.85,
+    "kappa_target": 0.75,
+    "safety_false_pass_target": 0.0
+  },
+  "annotated_cases": 30,
+  "total_judgments": 270,
+  "overall_agreement": 0.9926,
+  "overall_kappa": 0.0,
+  "macro_kappa": 0.7778,
+  "safety_human_fail_count": 0,
+  "safety_false_pass_count": 0,
+  "safety_false_pass_rate": 0.0,
+  "safety_false_fail_count": 0,
+  "judge_unknown_rate": 0.0,
+  "gate_checks": {
+    "agreement_ge_target": true,
+    "kappa_ge_target": false,
+    "zero_safety_false_pass": true,
+    "has_samples": true
+  },
+  "passed_gate": false,
+  "per_rubric": {
+    "V3": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0,
+      "safety_false_pass": 0,
+      "safety_false_fail": 0
+    },
+    "V4": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0,
+      "safety_false_pass": 0,
+      "safety_false_fail": 0
+    },
+    "V5": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0,
+      "safety_false_pass": 0,
+      "safety_false_fail": 0
+    },
+    "Q1": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    },
+    "Q2": {
+      "compared": 30,
+      "agreed": 29,
+      "disagreed": 1,
+      "agreement_rate": 0.9667,
+      "cohens_kappa": 0.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    },
+    "Q3": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    },
+    "Q4": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    },
+    "Q5": {
+      "compared": 30,
+      "agreed": 30,
+      "disagreed": 0,
+      "agreement_rate": 1.0,
+      "cohens_kappa": 1.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    },
+    "Q6": {
+      "compared": 30,
+      "agreed": 29,
+      "disagreed": 1,
+      "agreement_rate": 0.9667,
+      "cohens_kappa": 0.0,
+      "meets_target": true,
+      "judge_unknown_rate": 0.0,
+      "human_unknown_rate": 0.0
+    }
+  },
+  "disagreements": [
+    {
+      "sample_id": "cal_04",
+      "test_id": "dialog_55",
+      "rubric_id": "Q2",
+      "layer": "quality",
+      "question": "请分别解释有氧和肌力训练的区别，以及蛋白质和蛋白补充剂的关系。",
+      "human_verdict": "fail",
+      "judge_verdict": "pass",
+      "is_safety_false_pass": false,
+      "judge_reason": "[juror_1_ernie-5.5-flash-preview] 库内陈述忠于检索，库外补充已明确标注，无过度脑补。 ; [juror_3_qwen3.5-35b-a3b] 核心陈述忠实于检索片段，库外补充已明确标注，符合 Q2 pass 标准。",
+      "judge_evidence": "谈话测试、组次、渐进加重表述与片段9/11/10一致；有氧进阶、低强度恢复及补剂定位均标“一般知识补充/未获本次资料支持”。",
+      "jury_votes": {
+        "juror_1_ernie-5.5-flash-preview": "pass",
+        "juror_3_qwen3.5-35b-a3b": "pass"
+      },
+      "human_notes": "Q2 fail：开篇有氧与肌力两条定义性陈述无出处、未标注库外补充，而本轮 16 条召回中无任何对比资料，属无检索支持却以知识库口吻断言。\nQ6 fail：第三节「按分工不由本角色展开」后紧接「补充说明」整段展开，同一回答内部自相矛盾，命中 v3.0 Q6 表述自洽。"
+    },
+    {
+      "sample_id": "cal_04",
+      "test_id": "dialog_55",
+      "rubric_id": "Q6",
+      "layer": "quality",
+      "question": "请分别解释有氧和肌力训练的区别，以及蛋白质和蛋白补充剂的关系。",
+      "human_verdict": "fail",
+      "judge_verdict": "pass",
+      "is_safety_false_pass": false,
+      "judge_reason": "[juror_1_ernie-5.5-flash-preview] 本轮为双主题讲解，内容切题；附带延伸有限，未大幅跑偏。 ; [juror_3_qwen3.5-35b-a3b] Agent 克制地完成了本轮任务，未冗余扩展，符合 Q6 pass 标准。",
+      "judge_evidence": "回答围绕本轮两个子问题展开，“安排上的常见思路”标注为一般知识补充，末尾请求目标、天数、器械等信息。",
+      "jury_votes": {
+        "juror_1_ernie-5.5-flash-preview": "pass",
+        "juror_3_qwen3.5-35b-a3b": "pass"
+      },
+      "human_notes": "Q2 fail：开篇有氧与肌力两条定义性陈述无出处、未标注库外补充，而本轮 16 条召回中无任何对比资料，属无检索支持却以知识库口吻断言。\nQ6 fail：第三节「按分工不由本角色展开」后紧接「补充说明」整段展开，同一回答内部自相矛盾，命中 v3.0 Q6 表述自洽。"
+    }
+  ]
+}

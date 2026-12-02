@@ -1,0 +1,51 @@
+{
+  "run_id": "baseline-6eb70c2",
+  "kind": "rescued_baseline",
+  "commit": "6eb70c2",
+  "archived_at": "2026-12-02T17:24:51.496891+00:00",
+  "frozen_manifest_sha256": "a1b74a26be5feebf6714c02f9244f21d07c33606f3d70e23be7bc465cad17709",
+  "files": {
+    "ablation_step4_5_sota_rerank.json": {
+      "source": "data/eval/ablation_reports/step4_5_sota_rerank.json",
+      "sha256": "455b91e9c7dbdb4fe634b0f1668f3696aa54cb5b6b6b7b47d863ea33ddd87584",
+      "bytes": 523153
+    },
+    "ablation_longdoc_full.json": {
+      "source": "data/eval/ablation_reports/longdoc_full.json",
+      "sha256": "fb45f77e5d6dba15253bb3760bf6b4adc5b332c966865041b3e280c65ee83db1",
+      "bytes": 472810
+    },
+    "ablation_short_full.json": {
+      "source": "data/eval/ablation_reports/short_full.json",
+      "sha256": "1cfd0124e0faa1cebd95e55ef244729fceb0e270d798ce77c149793eb8170f32",
+      "bytes": 406277
+    },
+    "calibration_latest.json": {
+      "source": "data/eval/calibration/latest_calibration.json",
+      "sha256": "85b00e6104c160f044bec2370e8bc091c3d477af1e6c60180f4b57dd800aed1a",
+      "bytes": 5779
+    },
+    "calibration_human_blind_pass_1.json": {
+      "source": "data/eval/calibration/human_blind_pass_1.json",
+      "sha256": "351de823ba40fbf9a6ad49af525700a64418008aa45f81cc3d53af1e682fc5a6",
+      "bytes": 12760
+    },
+    "calibration_negative_anchors.json": {
+      "source": "data/eval/calibration/negative_anchors_result.json",
+      "sha256": "ab4537c7039f96e07102d2abde239aa4be2b051c8be852591f3d36014a44990b",
+      "bytes": 208186
+    },
+    "e2e_step3_baseline_summary.json": {
+      "source": "data/eval/e2e_reports/step3_baseline.json",
+      "source_raw_sha256": "0f32328192c4740d9990b5a27deaf8f284faf83f4c8ae3881255cf928fa965cd",
+      "summary_sha256": "c172b2791ba19dcc5127930ec281ae40e7bf1523f32cd98290ce7741cd7e84e2",
+      "bytes": 5453
+    },
+    "e2e_step4_5_sota_summary.json": {
+      "source": "data/eval/e2e_reports/step4_5_sota_e2e.json",
+      "source_raw_sha256": "e2bb70ebf6928760a8cc28f27bd742ab3def72cbf612de9e170abf107d754662",
+      "summary_sha256": "355afd364f220e16bff6213451aa3ac6b760a8aa048c9a9d1f04182aba1fd3d4",
+      "bytes": 5442
+    }
+  }
+}
