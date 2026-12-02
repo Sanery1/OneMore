@@ -21,7 +21,7 @@ if _ROOT not in sys.path:
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Query, Request as HTTPRequest
+from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form, Query, Request as HTTPRequest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -1153,7 +1153,8 @@ async def add_knowledge(body: BatchDocInput):
     """
     批量导入文档到知识库。
 
-    文档会自动切片（每片 500 字）并存入 ChromaDB，ChromaDB 内置 Embedding 模型自动向量化。
+    文档会按当前 `RAG_CHUNKING_STRATEGY`（默认 `parent_child` 无冗余父子分块）自动切片，
+    并按 `RAG_EMBEDDING_PROVIDER`（默认 `BAAI/bge-m3` 1024 维）自动向量化后存入 ChromaDB。
 
     示例请求体：
     ```json
@@ -1182,13 +1183,16 @@ async def add_knowledge(body: BatchDocInput):
 
 
 @app.post("/knowledge/upload", tags=["知识库"])
-async def upload_knowledge(file: UploadFile = File(...)):
+async def upload_knowledge(
+    file: UploadFile = File(...),
+    topic: Optional[str] = Form(default=None),
+):
     """
-    上传文件导入知识库。
+    上传文件导入知识库（按当前 `RAG_CHUNKING_STRATEGY` 自动切片与向量化）。
 
     支持格式：
-    - `.txt` / `.md`：整个文件作为一篇文档，文件名作为标题
-    - `.json`：JSON 数组格式 `[{"title": "...", "content": "..."}, ...]`
+    - `.txt` / `.md`：整个文件作为一篇文档，文件名作为标题；建议通过表单字段 `topic` 指定 `general` / `training` / `nutrition` 以便专业 Agent 按主题检索
+    - `.json`：JSON 数组格式 `[{"title": "...", "content": "...", "topic": "training"}, ...]`；条目未填 `topic` 时可由表单 `topic` 补齐
 
     文件大小限制：10MB
     """
@@ -1196,6 +1200,10 @@ async def upload_knowledge(file: UploadFile = File(...)):
     if tool is None:
         raise HTTPException(503, "知识库未初始化")
     kb = tool.handler.__self__
+
+    norm_topic = topic.strip().lower() if isinstance(topic, str) and topic.strip() else None
+    if norm_topic is not None and norm_topic not in {"general", "training", "nutrition"}:
+        raise HTTPException(400, "topic 必须是 general、training 或 nutrition")
 
     filename = file.filename or "unknown"
     if pathlib.Path(filename).suffix.lower() not in {".txt", ".md", ".json"}:
@@ -1215,16 +1223,24 @@ async def upload_knowledge(file: UploadFile = File(...)):
                 raise HTTPException(400, "JSON 文件应为数组格式: [{title, content}, ...]")
         except _json.JSONDecodeError as e:
             raise HTTPException(400, f"JSON 解析失败: {e}")
+        if norm_topic is not None:
+            docs = [
+                ({**doc, "topic": norm_topic} if isinstance(doc, dict) and not doc.get("topic") else doc)
+                for doc in docs
+            ]
     else:
         # txt / md：整个文件作为一篇文档
         title = filename.rsplit(".", 1)[0] if "." in filename else filename
-        docs = [{"title": title, "content": text}]
+        doc_item: Dict[str, Any] = {"title": title, "content": text}
+        if norm_topic is not None:
+            doc_item["topic"] = norm_topic
+        docs = [doc_item]
 
     try:
         validated = [DocInput.model_validate(doc).model_dump(exclude_none=True) for doc in docs]
         count = await kb.add_documents_async(validated)
     except ValueError as ex:
-        raise HTTPException(400, "文档格式不正确：需要非空 title、content 和可选 document_id") from ex
+        raise HTTPException(400, "文档格式不正确：需要非空 title、content、可选 document_id 与合法 topic") from ex
     finally:
         _tool_manager.invalidate_cache("knowledge_search")
         if _eval_tool_manager is not None:
@@ -1232,6 +1248,7 @@ async def upload_knowledge(file: UploadFile = File(...)):
     total = await kb.doc_count_async()
     return {
         "message": f"文件 {filename} 导入成功",
+        "topic": norm_topic,
         "added_chunks": count,
         "total_chunks": total,
     }

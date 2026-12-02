@@ -20,9 +20,10 @@ data/eval/suites/*
 !data/eval/suites/*.json
 logs/
 
-# IDE
+# IDE & 本地 Agent 缓存
 .idea/
 .vscode/
+.workbuddy/
 *.swp
 *.swo
 

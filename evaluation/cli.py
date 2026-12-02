@@ -707,7 +707,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # e2e 子命令（Step 3 Judge v2 + 陪审团容灾）
     p_e2e = sub.add_parser("e2e", help="运行端到端 Judge v2 评测（支持多模型陪审团与 4 层容灾）")
-    p_e2e.add_argument("--suite", default="wiki/健身知识全主题测试题-待审.json", help="端到端测试集 JSON（留空则用内置用例）")
+    p_e2e.add_argument("--suite", default="data/eval/suites/e2e_fitness_v1.json", help="端到端测试集 JSON（留空则用内置用例）")
     p_e2e.add_argument("--with-intent", action="store_true", help="同时运行内置意图识别评测")
     p_e2e.add_argument("--limit", type=int, default=0, help="仅评测前 N 条对话用例（0 表示全部）")
     p_e2e.add_argument("--trials", type=int, default=1, help="每条用例重复评测次数（>1 计算 pass@k 与 pass^k）")

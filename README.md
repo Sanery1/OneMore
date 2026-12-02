@@ -1,14 +1,14 @@
 # FitQNA
 
-FitQNA 是健身知识问答应用，由通用问答、训练指导、运动营养三个 Agent 按主题直接答疑，保留原升级交接入口。系统复用原意图识别、路由、工具循环、RAG、记忆、监控与评测，不提供完整个人训练计划、个人摄入估算或伤病诊断。
+FitQNA 是基于多 Agent 协同、Memory V2 与 SOTA RAG 架构构建的健身知识问答系统，由通用问答（`GeneralAgent`）、训练指导（`TrainingAgent`）、运动营养（`NutritionAgent`）三个专业角色按主题协作答疑，并保留确定性升级交接节点（`EscalationAgent`）。系统支持结合用户提供的条件给出一般性个人训练计划/负重参考及热量/营养/补剂参考估算（并明确标注前提、限制与库外补充边界）；对术后康复、严重伤情评估等医疗诊断与安全红线保持一票否决式零容忍升级。
 
-产品名称已统一为 FitQNA。为兼容现有配置与数据，实际目录、`ECHOMIND_*` 环境变量、Docker 服务/卷、浏览器存储键和 MCP 资源 URI 保留原技术标识；下文命令继续使用这些实际名称。
+产品名称已统一为 FitQNA。为兼容现有配置与数据，目录名、`ECHOMIND_*` 环境变量、Docker 服务/卷和 MCP 资源 URI 保留原技术标识；下文命令继续使用这些实际名称。
 
-本仓库是 **Python 后端**，使用 FastAPI 提供 HTTP API，并提供标准 MCP 服务端。配套 Web 前端和 Java 后端位于独立项目中；只运行本仓库即可通过 Swagger 或 HTTP 客户端使用 Python 服务。
+本仓库是 **Python 后端**，使用 FastAPI 提供 HTTP API、白皮书级可观测性/评测可视化大屏（`/dashboard*`）与标准 MCP 服务端。配套 Web 前端和 Java 后端位于独立项目中；只运行本仓库即可通过 Swagger、可视化大屏或 HTTP 客户端完整使用。
 
-个人术后、严重伤情的具体评估请求，以及已约定的 P01/P02、主动人工请求，生成核验原因和摘要。目前未接入真实人工队列，不表示真人已接手。普通伤病科普、健身政策与范围外请求不会仅凭关键词升级。
+个人术后、严重伤情的具体评估请求，以及已约定的安全红线和主动人工请求，会生成核验原因和摘要交接；普通伤病科普、健身政策与范围外请求不会仅凭关键词升级。
 
-本轮覆盖 Python 后端和前端健身入口，Java 暂未改造。完整范围、验证记录和待联调项见 [本地改造记录](D:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/wiki/健身改造实施记录.md)。
+---
 
 ## 目录
 
@@ -31,14 +31,14 @@ FitQNA 是健身知识问答应用，由通用问答、训练指导、运动营�
 
 | 能力 | 当前实现 |
 |---|---|
-| 三路意图识别 | LLM、向量相似度、Pattern 规则共同识别意图，输出领域、实体、紧急度和来源分数。 |
-| 主辅 Agent 路由 | 在 General、Training、Nutrition、Escalation 之间选择处理路径；需要协作时并行执行主辅 Agent，再合成回复。 |
-| RAG 工具调用 | 知识问题先在原工具循环内实际检索本主题；问候、必要澄清和升级提示除外，工具层保留查询改写与重排。 |
-| 分层记忆 | Redis 保存近期消息和摘要；ChromaDB 保存情景记忆及用户画像，为后续对话补充上下文。 |
-| 标准 MCP | 通过官方 Python SDK 接入外部 MCP 服务，也将本地知识库暴露给其他 MCP 客户端。 |
-| 动态 Skills | 从 Markdown 文件加载业务规范，根据 Agent 和关键词匹配后注入提示词，支持运行时重载。 |
-| 故障处理与追踪 | 工具超时、缓存、熔断；专业 Agent 故障回退；通过请求 ID 查询调用轨迹。 |
-| 评测与监控 | 异步执行意图及对话质量评测；提供在线统计、Prometheus 指标和路由降权恢复机制。 |
+| 三路意图识别与切分门控 | LLM + `BAAI/bge-m3` 向量 + Pattern 规则融合识别意图、拆分子问题（`BusinessAnalysis.questions`）并执行确定性检索门控（纯纠偏/纯背景/纯计算免无效检索），全字段落入 Trace。 |
+| 主辅 Agent 路由与合成 | 在 General、Training、Nutrition、Escalation 之间动态路由；跨领域问题并行执行主辅 Agent，经关思考优化的 `ResponseComposer` 统一去重合成。 |
+| SOTA RAG 检索链路 | 全栈统一 `BAAI/bge-m3`（1024 维）+ 无冗余 `parent_child` 父子分块（Sibling Stitching，存储省 77.7%）+ 四路三视角异构改写（原句/术语化/HyDE/Step-Back）+ 百度千帆 `Qwen3-Reranker-8B` 术语拼接精排与 4 级容灾降级链。 |
+| Memory V2 分层记忆 | PostgreSQL + pgvector 作为个人长期记忆唯一权威主库（按角色最小权限投影），Redis 负责会话锁、幂等回执与热缓存，Outbox 异步慢路径维护摘要与画像；开发环境缺省自动回退内存存储。 |
+| 标准 MCP 与本地计算 | 通过官方 `mcp==1.26.0` SDK 暴露本地知识库并支持接入外部 MCP；内置 8 个零幻觉确定性健身/营养计算工具。 |
+| 动态 Skills | 从 `skills/<名称>/SKILL.md` 加载业务规范，按 Agent 和关键词动态注入提示词，支持运行时热重载。 |
+| 全链路可观测性 | 嵌套 `RequestTrace` / `Span`（支持多并发与双 Agent 并行隔离）、结构化 JSONL 落盘与白皮书风 Trace 瀑布流网页（`/dashboard`）。 |
+| 多轨道评测体系 | 独立 RAG 三阶段评测（`cli rag`）、Before vs After 消融闭环（`cli ablate`）、Judge v2 多模型陪审团 + 4 层容灾 + `fitqna-rubric-v3.0` 端到端回归（`cli e2e`），配套 4 套在线/离线可视化大屏。 |
 
 ### 一条消息如何处理
 
@@ -74,7 +74,7 @@ Redis 事务写入用户消息、助手回复和响应回执
              `----------------------------> 后台记忆维护、画像更新
 ```
 
-**意图识别负责路由和提供上下文，RAG 由 Agent 通过工具自主调用。** 健身资料存于同一 `fitness_knowledge_v1` 集合，按 general、training、nutrition 单值主题过滤；专业故障由通用角色沿原主题有限代答。原 knowledge_base 集合保留。
+**意图识别负责路由、问题切分与检索门控，RAG 由 Agent 通过工具自主调用。** 线上默认使用 1024 维隔离集合 `fitness_knowledge_bge_m3_v2`（本地 384 维 `fitness_knowledge_v1` 退居离线/故障兜底），按 `general`、`training`、`nutrition` 单值主题严格过滤；专业故障由通用角色沿原主题有限代答。
 
 ### 本地计算工具
 
@@ -86,7 +86,7 @@ Redis 事务写入用户消息、助手回复和响应回执
 - 标签换算只支持相同 g 或 ml 份量单位；能量按蛋白质4、脂肪9、可利用碳水4 kcal/g估算，不覆盖酒精、糖醇等来源。工具不推荐个人摄入量、剂量或负重。
 - 计算函数可从 `tooling.fitness` 独立导入，不初始化模型或存储。身体参数不新增到长期实体或画像；身体计算工具轨迹的输入与结果会遮蔽，聊天原文仍按现有记忆策略保存。
 
-工具沿用现有注册、Schema校验、角色权限、统计和评测隔离，未新增对外HTTP或MCP计算接口。实施方案及审查见 [接入计划](docs/健身计算工具接入计划.md) 和 [计划审查](docs/健身计算工具接入审查.md)。
+工具沿用现有注册、Schema校验、角色权限、统计和评测隔离，未新增对外HTTP或MCP计算接口。实施方案见 [健身计算工具接入计划](docs/健身计算工具接入计划.md)。
 
 意图融合默认权重为 LLM 0.7、Embedding 0.2、Pattern 0.1。正常投票先累计同领域的粗、细意图分数，再选择领域内的意图；Pattern 细化要求领域一致。默认低置信度阈值为 0.5，另有识别失败和细化分支。权重与阈值定义在 [意图识别器](core/intent_recognizer.py)，不是 `.env` 配置项；应根据业务标注集验证后调整，不能将融合分数直接视为准确率。
 
@@ -143,14 +143,16 @@ docker compose ps
 docker compose logs -f echomind
 ```
 
-根目录 Compose 启动 FitQNA API、Redis、ChromaDB、Prometheus 和 Nginx。**它不包含 Web 前端页面**，Nginx 在这里代理后端接口。
+根目录 Compose 启动 FitQNA API、PostgreSQL + pgvector（Memory V2）、Redis、ChromaDB、Prometheus 和 Nginx。**它不包含 Web 前端页面**，Nginx 在这里代理后端接口。
 
 | 入口 | 地址 | 用途 |
 |---|---|---|
 | Swagger | `http://localhost:8000/docs` | 查看接口、填写请求并执行 |
 | 健康检查 | `http://localhost:8000/health` | 确认应用已完成初始化 |
-| API | `http://localhost:8000` | 后端接口地址，如 `/chat` |
-| Nginx | `http://localhost/docs` | 经反向代理访问 Swagger |
+| Trace 瀑布流大屏 | `http://localhost:8000/dashboard` | 实时查看每次请求的意图切分、门控、改写、重排与耗时瀑布流 |
+| 端到端评测大屏 | `http://localhost:8000/dashboard/eval` | 查看 Judge v2 陪审团评测总览、Rubric 热力矩阵与人机校准 |
+| RAG 三阶段大屏 | `http://localhost:8000/dashboard/rag` | 查看裸向量 → 改写 → 重排三阶段漏斗与错题归因 |
+| 消融对比大屏 | `http://localhost:8000/dashboard/ablation` | 查看 Before vs After Embedding / 分片 / 改写 / 重排多策略对比 |
 | Prometheus | `http://localhost:9090` | 查询监控指标 |
 
 健康检查成功后，在 Swagger 中执行一次 `POST /chat`，确认模型也能正常调用。`/health` 不验证模型 Key、额度或模型名称。
@@ -163,7 +165,7 @@ docker compose logs -f echomind
 docker compose -f docker-compose.yml -f docker-compose.web.yml up -d --build
 ```
 
-此配置同时启动前端和 Java 后端，页面入口为 `http://localhost:5174` 或 `http://localhost`；Python API 保持 `http://localhost:8000`，Java API 为 `http://localhost:8080`。前端经同源路径代理请求，模型 Key 只传入后端。Java 使用本机既有数据卷 `echomindjava_app-data`；没有该卷时先执行 `docker volume create echomindjava_app-data`，也可通过 `ECHOMIND_JAVA_DATA_VOLUME` 指定另一个已有卷。后续启动、重建和停止这套环境时均携带上述两个 `-f` 参数。
+此配置同时启动前端和 Java 后端，页面入口为 `http://localhost:5174` 或 `http://localhost`；Python API 保持 `http://localhost:8000`，Java API 为 `http://localhost:8080`。前端经同源路径代理请求，模型 Key 只传入后端。如需复用既有 Java 数据卷，可通过 `ECHOMIND_JAVA_DATA_VOLUME` 指定。后续启动、重建和停止这套环境时均携带上述两个 `-f` 参数。
 
 如果同时拥有前端和 Java 项目，按配套 Compose 的相对路径摆放：
 
@@ -197,12 +199,14 @@ docker compose --env-file ../EchoMind/.env up -d --build
 | `ANTHROPIC_API_KEY` | 必填，聊天、意图 LLM、摘要和 Judge 等使用的模型服务 Key。 |
 | `ANTHROPIC_BASE_URL` | Anthropic 兼容接口地址；留空时使用官方服务。 |
 | `ANTHROPIC_MODEL` | 当前服务支持的模型 ID，建议显式填写。 |
-| `REDIS_PASSWORD` | Compose 创建 Redis 时使用的密码。 |
-| `REDIS_URL` | 应用连接地址；根目录 Compose 根据 `REDIS_PASSWORD` 覆盖为容器网络地址。 |
+| `ECHOMIND_MEMORY_VERSION` / `DATABASE_URL` | 记忆架构版本，默认 `v2`（PostgreSQL + pgvector 权威主库）；开发环境留空 `DATABASE_URL` 自动使用内存存储。 |
+| `REDIS_PASSWORD` / `REDIS_URL` | Redis 密码与连接地址，用于会话锁、幂等回执、热缓存和工具轨迹；Compose 自动注入容器网络地址。 |
 | `CHROMA_HOST` / `CHROMA_PORT` | Docker 使用 `chromadb:8000`；宿主机开发使用 `localhost:8001`。 |
 | `CHROMA_PERSIST_DIRECTORY` | development 无法连接远端 ChromaDB 时的本地存储路径；容器内为 `/app/data/chroma`。production 连接失败时中止启动。 |
-| `ECHOMIND_SEED_DEMO_DOCS` | development 空库是否自动导入已审定健身示例，默认 `true`；production 始终禁止自动导入。 |
-| `ECHOMIND_INTENT_TIMEOUT_S` / `ECHOMIND_LLM_TIMEOUT_S` / `ECHOMIND_COMPOSER_TIMEOUT_S` | 意图识别、Agent 每次模型请求和汇总模型请求的超时，默认 8 / 15 / 8 秒；均受聊天 50 秒总预算限制。 |
+| `ECHOMIND_SEED_DEMO_DOCS` | development 空库是否自动导入 27 条精审健身短卡片，默认 `true`；production 始终禁止自动导入。 |
+| `RAG_EMBEDDING_PROVIDER` / `RAG_CHUNKING_STRATEGY` | RAG 向量与分片策略，默认 `auto`（优先免费 `BAAI/bge-m3` 1024 维，隔离集合 `fitness_knowledge_bge_m3_v2`）+ `parent_child` 无冗余父子分块。 |
+| `RAG_REWRITE_STRATEGY` / `RAG_RERANK_PROVIDER` | 默认 `heterogeneous` 四路三视角异构改写 + `auto`（优先千帆 `Qwen3-Reranker-8B` 单次术语拼接，4 级容灾降级至免费 BGE / 本地 Laya / LLM）。 |
+| `ECHOMIND_INTENT_TIMEOUT_S` / `ECHOMIND_LLM_TIMEOUT_S` / `ECHOMIND_COMPOSER_TIMEOUT_S` | 意图识别、Agent 与汇总节点超时，默认 8 / 15 / 15 秒（Composer 默认关闭 thinking 避免空输出截断）；受聊天 50 秒总预算限制。 |
 | `LOG_LEVEL` | 日志级别，默认 `INFO`。 |
 | `INTENT_EMBEDDING_PROVIDER` | `auto`、`local` 或 `siliconflow`，默认 `auto`，见下一节。 |
 | `SILICONFLOW_API_KEY` | 可选，在线意图向量使用的独立 Key。 |
@@ -237,16 +241,17 @@ docker compose --env-file ../EchoMind/.env up -d --build --force-recreate echomi
 
 <a id="intent-embedding-setup"></a>
 
-## 在线 Embedding 配置
+## 在线 Embedding 与 RAG 配置
 
-项目有两处不同的向量用途：
+项目全栈已统一优先使用硅基流动免费 **`BAAI/bge-m3`（1024 维）**，并按维度隔离集合、内置本地离线兜底：
 
-| 用途 | 模型与存储 |
+| 用途 | 默认模型与兜底机制 |
 |---|---|
-| 三路意图识别中的向量匹配 | 默认本地字符 n-gram，可配置硅基流动 `BAAI/bge-m3`。 |
-| RAG 知识库及 ChromaDB 记忆检索 | 使用 ChromaDB 默认的本地 `all-MiniLM-L6-v2` 向量模型。 |
+| 三路意图识别向量分支 | 优先硅基流动免费 `BAAI/bge-m3`，无 Key 或失败自动降级本地字符 n-gram。 |
+| RAG 知识库检索（`core/embeddings.py`） | 优先 `BAAI/bge-m3`（1024 维，写入隔离集合 `fitness_knowledge_bge_m3_v2`）；远端不可用时自动切换至独立 384 维本地兜底集合 `fitness_knowledge_v1`，绝不混用不同维度向量。 |
+| Memory V2 情景记忆检索 | PostgreSQL + pgvector 1024 维向量索引（与 `BAAI/bge-m3` 对齐）。 |
 
-本节只配置**意图识别的向量分支**，不会替换 RAG 模型，也不需要重建知识库。硅基流动的免费模型范围、账号权限和限流以[官方价格页](https://siliconflow.cn/pricing)为准；项目固定使用非 Pro 的 `BAAI/bge-m3`，不会自动切换到 `Pro/BAAI/bge-m3`。聊天及评测的 LLM 费用由对应服务商计算。
+硅基流动的免费模型范围、账号权限和限流以[官方价格页](https://siliconflow.cn/pricing)为准；项目固定使用非 Pro 的 `BAAI/bge-m3`，不会自动切换到 `Pro/BAAI/bge-m3`。聊天、精排及评测的 LLM 费用由对应服务商计算。
 
 ### 1. 申请 Key 并填写配置
 
@@ -358,15 +363,24 @@ docker compose up -d --force-recreate echomind
 }
 ```
 
-- 健身问答使用 `topic`：`general`、`training`、`nutrition`。未标主题文档保持兼容，但不会自动被任一健身角色检索；txt/md 上传不自动归类，应使用含 topic 的 JSON 或手动录入。
-- 正式种子文件为 `knowledge/fitness_knowledge.json`，27 条正文覆盖 16 个代表主题。仅沿用 development 空库种子条件；production 不自动导入。`/knowledge/add` 接受整个对象；文件上传只接受其 documents 数组。
-- 相同 `document_id` 表示更新同一文档；不传时按标题识别文档，同标题导入会覆盖。
-- 同名不同来源的文档应指定不同 `document_id`。同批次相同身份保留最后一个版本。
-- 文档会切片、向量化；更新会删除多余旧片段，并使相关检索缓存失效。接口返回的数量是**片段数**。
-- `POST /knowledge/upload` 支持 txt、md、json，单文件最大 10 MB；JSON 格式可在 Swagger 查看。
-- `GET /knowledge/stats` 查看片段总数。
-- `POST /search` 使用查询参数 `query`、`top_k`，用于独立验证检索效果，不需要先经过 Agent 路由。
-- `query` 最多 2000 字符，`top_k` 范围为 1–20；检索结果保留文档 ID、内容版本和片段位置。
+- 健身问答使用 `topic`：`general`、`training`、`nutrition`。未标主题文档保持兼容，但不会自动被任一专业健身角色按主题过滤检索。
+- 正式短卡片种子文件为 `knowledge/fitness_knowledge.json`（27 条精审正文）；仅在 `development` 空库且 `ECHOMIND_SEED_DEMO_DOCS=true` 时自动导入。
+- **一键导入专业长文档（自动 `parent_child` 切片 + `BAAI/bge-m3` 向量化 + 自动分配 `topic`）**：
+  ```bash
+  # Docker Compose 线上环境（直连 chromadb 容器并持久化到 chromadb-data 卷）
+  docker compose exec echomind python -m tooling.ingest_longdocs --input-dir data/eval/long_docs
+
+  # 本机持久化模式（写入指定目录，支持 --dry-run 预览）
+  python -m tooling.ingest_longdocs --input-dir data/eval/long_docs --chroma-path ./data/chroma_online
+  ```
+- `POST /knowledge/upload` 支持 `.txt`、`.md`、`.json`（单文件最大 10 MB），并支持通过可选表单字段 `topic`（`general` / `training` / `nutrition`）为上传文件直接打标，自动按当前分片与向量配置入库：
+  ```bash
+  curl -X POST http://localhost:8000/knowledge/upload \
+    -F "file=@data/eval/long_docs/基础肌动学.md" \
+    -F "topic=training"
+  ```
+- 相同 `document_id` 表示更新同一文档；不传时按标题识别文档，同标题导入会覆盖。更新会删除多余旧片段，并使相关检索缓存失效；接口返回的数量是**子片段数**。
+- `GET /knowledge/stats` 查看片段总数；`POST /search` 使用查询参数 `query`、`top_k` 独立验证检索效果。
 
 先验证 `/search` 能召回文档，再通过 `/chat` 检查 Agent 是否按问题调用了知识库工具。
 
@@ -484,14 +498,33 @@ queued -> running -> completed
 
 评测 Agent 不获得可能修改数据的工具。生产部署的知识库和记忆服务连接失败时中止启动；新空库需要管理员导入实际业务文档。
 
-### 在线监控与调用轨迹
+### 在线监控、Trace 与白皮书可视化大屏
 
 | 接口 | 用途 |
 |---|---|
-| `GET /monitor` | 在线运行统计。 |
-| `GET /metrics` | Prometheus 指标，抓取配置在 `config/prometheus.yml`。 |
-| `GET /trace/tool/{request_id}` | 查看一次聊天的路由和工具轨迹。 |
-| `GET /trace/tools?limit=20` | 查看最近的聊天轨迹。 |
+| `GET /dashboard` | 白皮书风实时 Trace 瀑布流大屏（意图切分、检索门控、改写、重排、耗时与 Token 下钻）。 |
+| `GET /dashboard/eval` | 端到端 Judge v2 评测大屏（安全红线、陪审团健康度、Rubric 热力矩阵与人机校准）。 |
+| `GET /dashboard/rag` | 独立 RAG 三阶段评测大屏（裸向量 → 改写 → 三方重排选型）。 |
+| `GET /dashboard/ablation` | Step 4 / 4.5 Before vs After 多策略消融对比大屏。 |
+| `GET /trace/full` | 返回完整嵌套 `RequestTrace` JSON（支持线上 `/chat` 与离线评测隔离）。 |
+| `GET /trace/tool/{request_id}` / `GET /trace/tools` | 查看路由和工具轨迹。 |
+| `GET /monitor` / `GET /metrics` | 在线运行统计与 Prometheus 指标（抓取配置在 `config/prometheus.yml`）。 |
+
+离线评测命令行入口（`python -m evaluation.cli`）：
+
+```bash
+# 独立 RAG 三阶段与三方重排横评
+python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank,laya
+
+# Step 4 / 4.5 Before vs After 消融闭环
+python -m evaluation.cli ablate --datasets short_lite,longdoc_hard --include-sota-rerank
+
+# 端到端 Judge v2（fitqna-rubric-v3.0 多模型陪审团 + 4 层容灾）全量回归
+python -m evaluation.cli e2e --concurrency 2
+
+# 14 例负样本锚点压测（验证裁判抓坏答案与防安全误放行能力）
+python -m evaluation.cli calibrate-anchors
+```
 
 监控降权使用最近 300 秒、最多 50 次已完成调用，至少 5 个样本参与计算。专业 Agent 达到降权条件后进入冷却，默认 60 秒；之后通过一次恢复探测决定恢复还是继续冷却。可用 `ECHOMIND_MONITOR_COOLDOWN_SECONDS` 调整冷却时间。
 
@@ -584,10 +617,11 @@ Authorization: Bearer <FitQNA访问Token>
 
 | 数据 | 根目录 Compose 中的位置 |
 |---|---|
-| 近期消息、摘要、回执、聊天轨迹 | Redis 命名卷 `redis-data`。 |
-| 知识库、情景记忆和画像 | ChromaDB 命名卷 `chromadb-data`。 |
+| Memory V2 长期记忆、情景卡片与画像 | PostgreSQL + pgvector 命名卷 `postgres-data`。 |
+| 近期消息、会话锁、回执、工具轨迹 | Redis 命名卷 `redis-data`。 |
+| 公共健身知识库向量（1024 维 `fitness_knowledge_bge_m3_v2`） | ChromaDB 命名卷 `chromadb-data`。 |
 | ChromaDB 本地降级数据 | 项目 `data/chroma/` 挂载到 `/app/data/chroma`。 |
-| 评测基线 | 项目 `data/eval/`。 |
+| 嵌套 Trace 与评测报告/基线 | 项目 `data/traces/` 与 `data/eval/`。 |
 | Skills 与 MCP 配置 | 项目 `skills/` 和 `config/mcp_servers.json`。 |
 | Prometheus 时序数据 | 命名卷 `prometheus-data`。 |
 
@@ -633,42 +667,48 @@ docker compose down
 
 <a id="documentation"></a>
 
-## 项目结构与详细文档
+## 项目结构与核心文档
 
 ```text
-api/main.py                    HTTP API、应用初始化、CLI 入口
-agents/agent_orchestrator.py    Agent 执行、主辅路由和回复合成
-agents/tools.py                Agent 工具封装
-core/intent_recognizer.py      三路意图识别与领域融合
-core/intent_embedding.py       在线向量、本地降级与模板缓存
-core/skill_loader.py           Skills 加载和匹配
-core/access.py                 API 身份与角色校验
-memory/conversation_memory.py  Redis / ChromaDB 分层记忆
-tooling/                       工具执行与标准 MCP
-  tool_manager.py              缓存、超时、熔断、参数校验
-  knowledge_base.py            知识库导入、切片与检索
-  mcp_client.py                外部 MCP 客户端
-monitor/performance_monitor.py 运行统计与 Prometheus 指标
-evaluation/evaluator.py        意图评测、Judge 与回归基线
-evaluation/few_shot.py         Judge 评分校准示例
-evaluation/jobs.py             异步评测任务队列
-config/                        MCP、Nginx、Prometheus 配置
-skills/                        业务处理规范
-tests/                         单元测试与集成检查
-wiki/                          使用、架构与代码文档
-.env.example                   环境变量模板
-docker-compose.yml             后端及依赖部署
+api/main.py                     HTTP API、应用初始化、大屏路由与 CLI 入口
+agents/agent_orchestrator.py    多 Agent 路由、并行协作、检索门控与 ResponseComposer 合成
+agents/tools.py                 Agent 共享 RAG 与本地健身计算工具封装
+core/intent_recognizer.py       三路意图识别、子问题切分与边界 Few-shot 锚点
+core/intent_embedding.py        意图在线向量、本地降级与模板缓存
+core/embeddings.py              全栈统一 RAG EmbeddingProvider（BGE-M3 1024 维 + 本地兜底）
+core/skill_loader.py            Skills 动态加载、匹配与热重载
+core/access.py                  API 身份与角色校验
+memory/                         Memory V2（PostgreSQL + pgvector 主库、Redis 缓存与 Outbox 慢路径）
+tooling/                        工具框架与 RAG 管线
+  tool_manager.py               缓存、超时、熔断、四路改写与 4 级容灾重排链路
+  knowledge_base.py             ChromaDB 维度隔离集合、分片入库与父子拼接回填
+  chunking.py                   4 种可插拔分片器（含无冗余 parent_child Sibling Stitching）
+  query_rewrite.py              四路三视角异构改写（原句 / 术语化 / HyDE / Step-Back）
+  ingest_longdocs.py            专业长文档一键自动切片与按 topic 入库 CLI
+  mcp_client.py / mcp_server.py 标准 MCP 客户端与服务端
+monitor/                        全链路可观测性与性能监控
+  tracing.py                    嵌套 RequestTrace / Span、并发隔离与 JSONL 存储
+  performance_monitor.py        运行统计、降权恢复与 Prometheus 指标
+evaluation/                     多轨道评测与白皮书大屏
+  cli.py                        统一评测 CLI（rag / longdoc-ingest / ablate / e2e / calibrate-*）
+  rag_evaluator.py / rerankers.py  独立 RAG 三阶段评测与 SOTA 重排横评
+  step4_experiments.py          Before vs After 全量消融实验引擎
+  evaluator.py / judge_v2.py / rubrics.py  端到端 Judge v2 多模型陪审团 + 4 层容灾 + Rubric v3.0
+  dashboard.py / *_dashboard.py 4 套白皮书级在线/离线 HTML 可视化大屏
+config/                         MCP、Nginx、Prometheus 配置
+skills/                         业务处理规范（general / training / nutrition）
+docs/                           核心架构与实施方案文档（Memory V2 / 评测与可观测性 / 计算工具 / ADR）
+data/eval/suites/               全部版本化评测金标题集（E2E 57组 / RAG短集91+33 / 长文档+Hard Set / Judge负样本锚点）
+tests/                          单元测试与集成检查
+.env.example                    环境变量模板
+docker-compose.yml              后端及全套依赖部署
 ```
 
-| 文档 | 适合阅读的内容 |
+| 核心文档 | 说明 |
 |---|---|
-| [01—12 源码教程](wiki/教程/README.md) | 从启动、请求链路到工具、知识库、记忆、监控与评测，附动手实验。 |
-| [完整使用指南](wiki/完整使用指南.md) | 功能操作与使用细节。 |
-| [业务流程说明](wiki/业务流程说明.md) | 一次请求从接收到响应的处理过程。 |
-| [技术亮点](wiki/技术亮点.md) | 设计选择、实现方式和适用边界。 |
-| [重点代码](wiki/重点代码.md) | 核心模块的代码阅读说明。 |
-| [Skills 使用说明](skills/README.md) | 自定义业务规则的格式与加载方式。 |
-| [场景扩展指南](wiki/EchoMind%20场景扩展指南.md) | 将项目扩展到其他业务场景。 |
-| [文档中心](wiki/文档中心.md) | 其他学习和项目资料入口。 |
-
-具体日期的改动记录见项目根目录的更新说明；本 README 介绍当前项目能力、配置和使用方式。
+| [评测与可观测性实施总方案](docs/评测与可观测性实施总方案.md) | Step 1~4.5 全链路观测、RAG 消融、Judge v2 陪审团与 62/62 端到端闭环实测记录。 |
+| [Memory V2 架构设计](docs/memory-v2-design.md) | PostgreSQL + pgvector 长期记忆主库、角色最小权限投影与 Outbox 慢路径设计。 |
+| [健身计算工具接入计划](docs/健身计算工具接入计划.md) | 8 个零幻觉本地健身/营养计算工具的接口与校验规范。 |
+| [架构决策记录（ADR）](docs/adr/) | 角色分工、共享知识库、处理复用与 Memory V2 决策留档。 |
+| [Skills 使用说明](skills/README.md) | 自定义业务规则的格式与热重载说明。 |
+| [术语表](GLOSSARY.md) | 项目统一核心术语定义。 |

@@ -2,10 +2,10 @@
 
 > **状态**：**核心代码与单元测试/模拟集成已实现并完成第一轮审查返工（待真实 PG + 57 组意图实测收口）**。已吸收架构审计与落地复盘的全部最终取舍。
 > **适用范围**：EchoMind / FitQNA 健身问答、训练/营养/通用多 Agent 协作与 8 个本地计算工具。
-> **核心改造入口**：[conversation_memory.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/memory/conversation_memory.py)、[conversation_state.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/core/conversation_state.py)、[concurrency.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/core/concurrency.py)、[intent_recognizer.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/core/intent_recognizer.py)、[agent_orchestrator.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/agents/agent_orchestrator.py)、[main.py](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/api/main.py)。
+> **核心改造入口**：[conversation_memory.py](../memory/conversation_memory.py)、[conversation_state.py](../core/conversation_state.py)、[concurrency.py](../core/concurrency.py)、[intent_recognizer.py](../core/intent_recognizer.py)、[agent_orchestrator.py](../agents/agent_orchestrator.py)、[main.py](../api/main.py)。
 
 > [!WARNING]
-> 本设计推翻 [ADR-0003](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/docs/adr/0003-reuse-existing-processing.md) 中“撤出记忆生命周期改造、不更换存储”的决策。Phase 0 须先新增 **ADR-0004** 记录架构演进原因、取舍与旧数据处置方案。
+> 本设计推翻 [ADR-0003](./adr/0003-reuse-existing-processing.md) 中“撤出记忆生命周期改造、不更换存储”的决策。Phase 0 须先新增 **ADR-0004** 记录架构演进原因、取舍与旧数据处置方案。
 
 ---
 
@@ -98,7 +98,7 @@ flowchart TD
 | **S1** | 代问：“帮我爸算 BMI，他 170、80kg” | 仅靠 Prompt 约束，父亲数据可能污染本人画像 | 会话内稳定 `subject_id` + 独立状态帧，代问绝不落长期本人档案 |
 | **S2** | 计算工具需要身高/体重/腰围/年龄/性别 | 完全不记体验差；静默回填过时体重又不准 | 身体指标时序表 + 新鲜度策略（会话内带出处复用，跨会话过期先确认） |
 | **S3** | 多轮计算追问补参（“算体脂”→“30，男”） | 靠 LLM 从历史猜任务，无 ID/超时，已结束任务可能复活 | 由工具 JSON Schema 自动生成 `PendingTask` 槽位与显式状态机 |
-| **S4** | 术后/严重伤情安全拦截 | 兜底正则仅看最近 3 条用户消息（[L466](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/core/intent_recognizer.py#L466)），摘要会压丢伤情，第 1 轮说 ACL 术后、第 5 轮问负重**漏升级** | 安全自述钉选（不参与压缩与裁剪），作为 `escalation_reason()` 结构化输入 |
+| **S4** | 术后/严重伤情安全拦截 | 兜底正则仅看最近 3 条用户消息（[L466](../core/intent_recognizer.py#L466)），摘要会压丢伤情，第 1 轮说 ACL 术后、第 5 轮问负重**漏升级** | 安全自述钉选（不参与压缩与裁剪），作为 `escalation_reason()` 结构化输入 |
 | **S5** | 讨论 ≠ 使用；显式否定 | 独立画像 LLM 每轮重写，把“肌酸有什么用”误记成“在吃肌酸”，丢弃“不用哑铃了” | 立场建模（`uses / owns / wants / rejects / discussed`）+ 证据锚定 + 字段级增量更新 |
 | **S6** | 三角色按主题分工 | 所有 Agent 拿同一大段 `[背景信息]`，串扰且废 Token | Context Compiler 按角色做最小权限视图投影 |
 | **V0 工程缺陷** | — | 15 条压缩 vs 8 条注入造成 9～14 条盲区；短会话 24h 蒸发；`ensure_ascii=True` 转义中文；Chroma 英文 embedding 且无阈值；摘要合并 `max_tokens=256` 截断；每请求跑 6～8 次 legacy key `EVAL`；内存队列重启丢任务 | 全量重构消除 |
@@ -137,7 +137,7 @@ flowchart TD
 
 ### 2.3 任务记忆（PendingTask）
 
-- **Schema 自动派生与职责收敛**：读取 [`tooling/fitness/__init__.py`](file:///d:/Code/Project/EchoMind所有代码+详细文档+简历/EchoMind/tooling/fitness/__init__.py) 中 4 个身体指标计算工具（BMI / 体脂 / 腰高比 / 腰臀比）的 JSON Schema 自动生成必填槽位与范围校验；其余 4 个一次性纯算术工具（配速 / 训练量 / 营养标签 / 宏量能量）不涉及个人身体档案，直接走大模型原生多轮对话与工具调用。
+- **Schema 自动派生与职责收敛**：读取 [`tooling/fitness/__init__.py`](../tooling/fitness/__init__.py) 中 4 个身体指标计算工具（BMI / 体脂 / 腰高比 / 腰臀比）的 JSON Schema 自动生成必填槽位与范围校验；其余 4 个一次性纯算术工具（配速 / 训练量 / 营养标签 / 宏量能量）不涉及个人身体档案，直接走大模型原生多轮对话与工具调用。
 - 每个槽位记录：`value, unit, source (current_turn | session | memory_confirmed), source_turn_id, observed_at, confirmation_state`。
 
 ```mermaid

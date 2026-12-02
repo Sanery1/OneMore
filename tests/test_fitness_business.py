@@ -383,15 +383,14 @@ def test_topic_filter_and_approved_corpus_are_loadable_without_services():
     with pytest.raises(ValueError):
         kb.search("肌力", topic="shared")
     root = Path(__file__).resolve().parents[1]
-    docs = json.loads((root / "knowledge/fitness_knowledge.json").read_text(encoding="utf-8"))["documents"]
+    raw_corpus = json.loads((root / "knowledge/fitness_knowledge.json").read_text(encoding="utf-8"))
+    docs = raw_corpus["documents"]
     assert len(docs) == 27
     assert {d["topic"] for d in docs} == {"general", "training", "nutrition"}
     assert all(kb._chunk_text(d["content"]) == [d["content"]] for d in docs)
-    approved = json.loads((root / "wiki/健身知识全主题资料-待审.json").read_text(encoding="utf-8"))
-    assert docs == approved["documents"]
     import api.main as api
-    assert len(api.BatchDocInput.model_validate(approved).documents) == 27
-    cases = json.loads((root / "wiki/健身知识全主题测试题-待审.json").read_text(encoding="utf-8"))
+    assert len(api.BatchDocInput.model_validate(raw_corpus).documents) == 27
+    cases = json.loads((root / "data/eval/suites/e2e_fitness_v1.json").read_text(encoding="utf-8"))
     assert len(api.EvalRunInput.model_validate(cases).dialog_cases) == 57
     skills = SkillManager(str(root / "skills"))
     assert len(skills.load()) == 3 and not skills.errors
