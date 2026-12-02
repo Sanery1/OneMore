@@ -1,4 +1,4 @@
-# Prometheus 配置文件 — EchoMind 智能客服系统
+# Prometheus 配置文件 — FitQNA 健身知识问答系统
 
 global:
   scrape_interval: 15s

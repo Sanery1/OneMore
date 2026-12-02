@@ -72,7 +72,7 @@ async def services(monkeypatch):
     await memory._redis.aclose()
 
 
-def body(message="退款规则", request_id="one", conv_id="c"):
+def body(message="蛋白粉摄入建议", request_id="one", conv_id="c"):
     return {"message": message, "user_id": "u", "conv_id": conv_id, "client_request_id": request_id}
 
 
@@ -100,7 +100,7 @@ async def test_failed_turn_can_retry_after_recovery_without_duplicate_history(se
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text,stop,status,http_status", [
     ("", "end_turn", "failed", 503),
-    ("退款需要先", "max_tokens", "partial", 200),
+    ("蛋白粉需要先", "max_tokens", "partial", 200),
 ])
 async def test_empty_and_truncated_answers_are_not_recorded_as_complete(services, text, stop, status, http_status):
     memory, orch, model, http = services
@@ -279,7 +279,7 @@ async def test_background_compression_does_not_block_chat_or_drop_new_messages(s
         finish.set()
         await maintain
         rows = [json.loads(row) for row in await memory._redis.lrange(key, 0, -1)]
-        assert len(rows) == 7 and rows[0]["role"] == "assistant" and rows[1]["content"] == "退款规则"
+        assert len(rows) == 7 and rows[0]["role"] == "assistant" and rows[1]["content"] == "蛋白粉摄入建议"
         assert await memory._redis.get(memory._summary_key("u", "c")) == "有效摘要"
         memory._store_episodic.assert_awaited_once()
     finally:

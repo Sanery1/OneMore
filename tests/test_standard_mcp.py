@@ -46,9 +46,9 @@ def test_stdio_discovery_whitelist_and_agent_tool_roundtrip():
             ])))
             general = GeneralAgent(llm,'test-model')
             general.set_shared_tools(client.agent_tools())
-            billing = NutritionAgent(llm,'test-model')
-            billing.set_shared_tools(client.agent_tools())
-            assert alias in general.get_tools() and alias not in billing.get_tools()
+            nutrition = NutritionAgent(llm,'test-model')
+            nutrition.set_shared_tools(client.agent_tools())
+            assert alias in general.get_tools() and alias not in nutrition.get_tools()
             result = await general._call_llm(Request(message='读取资料',user_id='u',conv_id='c'))
             assert result.content == '读取完成'
             assert result.tool_traces[0]['source'] == 'external_mcp'
@@ -63,7 +63,7 @@ def test_stdio_discovery_whitelist_and_agent_tool_roundtrip():
 
 def test_local_standard_http_server_tools_and_resources():
     async def run():
-        kb = SimpleNamespace(search_async=AsyncMock(return_value=[{'title':'政策','content':'退款规则'}]),
+        kb = SimpleNamespace(search_async=AsyncMock(return_value=[{'title':'营养指南','content':'训练后适量补充蛋白质'}]),
                              doc_count_async=AsyncMock(return_value=8))
         mcp_server.configure(kb)
         try:
@@ -74,11 +74,11 @@ def test_local_standard_http_server_tools_and_resources():
                             await session.initialize()
                             catalog = await session.list_tools()
                             assert [t.name for t in catalog.tools] == ['search_local_knowledge']
-                            result = await session.call_tool('search_local_knowledge',{'query':'退款','top_k':2})
-                            assert not result.isError and result.structuredContent['results'][0]['title'] == '政策'
+                            result = await session.call_tool('search_local_knowledge',{'query':'蛋白质','top_k':2})
+                            assert not result.isError and result.structuredContent['results'][0]['title'] == '营养指南'
                             stats = await session.read_resource('echomind://knowledge/stats')
                             assert json.loads(stats.contents[0].text)['total_chunks'] == 8
-                            invalid = await session.call_tool('search_local_knowledge',{'query':'退款','top_k':0})
+                            invalid = await session.call_tool('search_local_knowledge',{'query':'蛋白质','top_k':0})
                             assert invalid.isError
         finally:
             mcp_server.configure(None)

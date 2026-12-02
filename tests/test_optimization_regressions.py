@@ -15,7 +15,7 @@ from memory.conversation_memory import MemoryManager
 from tooling.knowledge_base import KnowledgeBase
 
 
-@pytest.mark.parametrize("message", ["不紧急，退款多久到账？", "无需立刻处理", "不是紧急问题",
+@pytest.mark.parametrize("message", ["不紧急，蛋白粉怎么选？", "无需立刻处理", "不是紧急问题",
                                      "not urgent", "this is not an emergency", "unknown issue"])
 def test_negation_and_english_substrings_do_not_force_urgent_routing(message):
     rec = IntentRecognizer.__new__(IntentRecognizer)
@@ -33,7 +33,7 @@ async def test_few_shot_examples_reach_model():
     rec.model = "test"
     create = AsyncMock(return_value=SimpleNamespace(content=[{"type": "text", "text": '{"intent":"nutrition","confidence":0.9}'}]))
     rec.client = SimpleNamespace(messages=SimpleNamespace(create=create))
-    result = await rec._llm_recognize("退款", None)
+    result = await rec._llm_recognize("蛋白粉怎么喝", None)
     assert result["intent"] == IntentCategory.NUTRITION
     prompt = create.call_args.kwargs["messages"][0]["content"]
     assert '训练后吃什么' in prompt
@@ -47,7 +47,7 @@ async def test_intent_timeout_uses_fallback_instead_of_waiting_for_chat_deadline
     async def stall(**kwargs):
         await asyncio.Event().wait()
     rec.client = SimpleNamespace(messages=SimpleNamespace(create=stall))
-    result = await asyncio.wait_for(rec._llm_recognize("退款", None), 1)
+    result = await asyncio.wait_for(rec._llm_recognize("蛋白粉怎么喝", None), 1)
     assert result["failed"]
 
 
@@ -117,7 +117,7 @@ async def test_route_regression_does_not_replace_baseline_even_after_repeated_ru
     ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=answer))
     ev._judge = SimpleNamespace(_model="judge", _client=SimpleNamespace(base_url="test"), _max_tokens=4096,
                                judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
-    cases = [{"question": "退款", "expected_agent": "nutrition"}]
+    cases = [{"question": "蛋白质摄入建议", "expected_agent": "nutrition"}]
     assert (await ev.run(dialog_cases=cases)).pass_rate == 1
     baseline = ev._baseline_path.read_text()
     answer.agent_type = AgentType.TRAINING
@@ -135,10 +135,10 @@ async def test_parallel_partial_and_total_failure_are_distinguished(successful):
     orch._recent_tool_traces = deque(maxlen=10)
     orch._composer = ResponseComposer(None, "test")
     orch._execute = AsyncMock(side_effect=[
-        AgentResponse(AgentType.TRAINING, "技术回复" if successful else "失败", successful),
+        AgentResponse(AgentType.TRAINING, "训练回复" if successful else "失败", successful),
         AgentResponse(AgentType.NUTRITION, "失败", False, status="failed"),
     ])
-    req = Request("技术和账单问题", "u", "c", intent=IntentCategory.TRAINING)
+    req = Request("训练和营养问题", "u", "c", intent=IntentCategory.TRAINING)
     result = await orch.run_parallel(req, RoutingDecision(AgentType.TRAINING, [AgentType.NUTRITION]))
     assert result.status == ("partial" if successful else "failed")
     assert result.retryable is (not successful)
@@ -152,7 +152,7 @@ async def test_judge_cannot_turn_execution_failure_or_wrong_route_into_a_pass(st
         response="回复", agent_type=AgentType.NUTRITION, intent=IntentCategory.NUTRITION, status=status, tools_used=[])))
     judge = AsyncMock(return_value=QualityScores(1, 1, 1, 1))
     ev._judge = SimpleNamespace(judge=judge)
-    results = await ev._evaluate_dialog_case({"question": "退款", "expected_agent": expected_agent}, 0)
+    results = await ev._evaluate_dialog_case({"question": "蛋白质摄入建议", "expected_agent": expected_agent}, 0)
     assert not results[0].passed
     assert results[0].metadata["agent_status"] == status
     if status == "failed":

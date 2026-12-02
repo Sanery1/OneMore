@@ -127,7 +127,7 @@ def test_internal_intent_recognition_passes_entities():
     async def run():
         orch = AgentOrchestrator.__new__(AgentOrchestrator)
         orch._intent_recognizer = SimpleNamespace(recognize=AsyncMock(return_value=SimpleNamespace(
-            intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',urgency=UrgencyLevel.MEDIUM,confidence=.9,entities={'error_code':['401']})))
+            intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',urgency=UrgencyLevel.MEDIUM,confidence=.9,entities={'movement':['深蹲']})))
         orch._route_decision = lambda req: SimpleNamespace(multi_agent=False, primary_agent=AgentType.TRAINING,reason='',confidence=.9)
         seen=[]
         async def execute(req, kind):
@@ -136,7 +136,7 @@ def test_internal_intent_recognition_passes_entities():
         orch._execute=execute
         orch._record_tool_trace=lambda r:None
         await orch.run(make_request(intent=None,entities={}))
-        assert seen == [{'error_code':['401']}]
+        assert seen == [{'movement':['深蹲']}]
     asyncio.run(run())
 
 
@@ -144,8 +144,8 @@ def test_intent_evaluation_passes_history():
     from evaluation.evaluator import IntentEvaluator, IntentTestCase
     async def run():
         recognizer = SimpleNamespace(recognize=AsyncMock(return_value=SimpleNamespace(intent=IntentCategory.NUTRITION,confidence=.9,reasoning='test')))
-        history=[{'role':'user','content':'想退款'}]
-        await IntentEvaluator(recognizer).evaluate([IntentTestCase('多久到账','refund',{'history':history})])
+        history=[{'role':'user','content':'训练后怎么补充蛋白质'}]
+        await IntentEvaluator(recognizer).evaluate([IntentTestCase('大概要吃多少','nutrition',{'history':history})])
         assert recognizer.recognize.call_args.kwargs['history'] == history
     asyncio.run(run())
 

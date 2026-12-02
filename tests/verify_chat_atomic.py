@@ -17,7 +17,7 @@ async def main():
     memory = MemoryManager.__new__(MemoryManager)
     memory._redis, memory._request_locks = redis, KeyedLocks()
     memory.get_context = AsyncMock(return_value=SimpleNamespace(recent_messages=[],to_prompt_text=lambda:''))
-    intent = SimpleNamespace(intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',entities={'error_code':['401']},urgency=UrgencyLevel.MEDIUM,confidence=.9,source_scores={})
+    intent = SimpleNamespace(intent=IntentCategory.EXERCISE_TECHNIQUE,intent_group='training',entities={'movement':['深蹲']},urgency=UrgencyLevel.MEDIUM,confidence=.9,source_scores={})
     request_id = uuid.uuid4().hex
     orch = SimpleNamespace(recognize_intent=AsyncMock(return_value=intent), run=AsyncMock(return_value=OrchestratorResult(request_id=request_id,response='ok',agent_type=AgentType.TRAINING,intent=intent.intent)), get_tool_trace=lambda rid: {'request_id':rid,'tool_calls':[{'input':{'api_key':'must-remove'}}]})
     api._memory, api._orchestrator, api._profile_updater, api._monitor = memory, orch, None, None
@@ -28,7 +28,7 @@ async def main():
             assert (await client.get('/monitor')).status_code == 401
             headers={'Authorization':'Bearer '+token}
             assert (await client.get('/monitor',headers=headers)).status_code == 403
-            body={'message':'登录401','user_id':'spoofed','conv_id':conv,'client_request_id':'retry-me'}
+            body={'message':'深蹲动作要点','user_id':'spoofed','conv_id':conv,'client_request_id':'retry-me'}
             a,b=await asyncio.gather(*(client.post('/chat',json=body,headers=headers) for _ in range(2)))
             assert a.status_code == b.status_code == 200,(a.text,b.text)
             assert a.json()==b.json()

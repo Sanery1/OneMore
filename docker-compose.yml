@@ -1,4 +1,4 @@
-# EchoMind 智能客服系统 — Docker Compose 服务编排
+# FitQNA 健身知识问答系统 — Docker Compose 服务编排
 # 三级记忆架构：Redis（工作记忆）+ ChromaDB（情景记忆 + 用户画像）
 
 name: echomind

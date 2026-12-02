@@ -63,13 +63,13 @@ def test_agent_profiles_have_distinct_contracts_and_generation_config():
 def test_domain_agents_build_different_role_packets():
     req = make_request()
     general_packet = GeneralAgent(FakeClient(), "test-model")._build_role_packet(req)
-    technical_packet = TrainingAgent(FakeClient(), "test-model")._build_role_packet(req)
-    billing_packet = NutritionAgent(FakeClient(), "test-model")._build_role_packet(req)
+    training_packet = TrainingAgent(FakeClient(), "test-model")._build_role_packet(req)
+    nutrition_packet = NutritionAgent(FakeClient(), "test-model")._build_role_packet(req)
 
     assert "knowledge_topic" in general_packet
-    assert "known_fields" in technical_packet
-    assert "response_mode" in billing_packet
-    assert general_packet != technical_packet != billing_packet
+    assert "known_fields" in training_packet
+    assert "response_mode" in nutrition_packet
+    assert general_packet != training_packet != nutrition_packet
 
 
 def test_escalation_agent_is_a_real_non_llm_handoff_node():
@@ -91,15 +91,15 @@ def test_composer_fallback_preserves_primary_and_supporting_results():
     composer = ResponseComposer(FakeClient(error=RuntimeError("provider down")), "test-model")
     req = make_request()
     responses = [
-        AgentResponse(AgentType.TRAINING, "先排查 Token 是否过期。", True),
-        AgentResponse(AgentType.NUTRITION, "请提供两笔扣款的时间和金额。", True),
+        AgentResponse(AgentType.TRAINING, "先掌握深蹲的基础动作要点。", True),
+        AgentResponse(AgentType.NUTRITION, "训练后可适量补充优质蛋白质和碳水。", True),
     ]
 
     content = asyncio.run(composer.compose(req, responses))
 
-    assert content.startswith("先排查 Token 是否过期。")
+    assert content.startswith("先掌握深蹲的基础动作要点。")
     assert "补充说明" in content
-    assert "两笔扣款" in content
+    assert "优质蛋白质" in content
 
 
 def test_routing_decision_can_target_escalation_pool():
@@ -113,7 +113,7 @@ def test_routing_decision_can_target_escalation_pool():
     assert not decision.multi_agent
 
 
-def test_composite_request_routes_explicit_billing_signal_as_supporting_agent():
+def test_composite_request_routes_explicit_nutrition_signal_as_supporting_agent():
     orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
     orchestrator._pool = {
         AgentType.GENERAL: [GeneralAgent(FakeClient(), "test")],
@@ -130,16 +130,16 @@ def test_composite_request_routes_explicit_billing_signal_as_supporting_agent():
 
 def test_agent_tool_scopes_are_real_and_isolated():
     general_tools = set(GeneralAgent(FakeClient(), "test-model").get_tools())
-    technical_tools = set(TrainingAgent(FakeClient(), "test-model").get_tools())
-    billing_tools = set(NutritionAgent(FakeClient(), "test-model").get_tools())
+    training_tools = set(TrainingAgent(FakeClient(), "test-model").get_tools())
+    nutrition_tools = set(NutritionAgent(FakeClient(), "test-model").get_tools())
     escalation_tools = set(EscalationAgent(FakeClient(), "test-model").get_tools())
 
     assert general_tools == {"inspect_request_context", "suggest_required_fields"}
-    assert technical_tools == set()
-    assert billing_tools == set()
+    assert training_tools == set()
+    assert nutrition_tools == set()
     assert escalation_tools == {"create_handoff_summary"}
-    assert not general_tools & technical_tools
-    assert not technical_tools & billing_tools
+    assert not general_tools & training_tools
+    assert not training_tools & nutrition_tools
 
 
 def test_shared_rag_tool_is_available_to_all_agents():
@@ -148,17 +148,17 @@ def test_shared_rag_tool_is_available_to_all_agents():
             return type(
                 "Result",
                 (),
-                {"success": True, "data": [{"title": "退款政策", "content": "7 天内可退款"}], "reranked": True},
+                {"success": True, "data": [{"title": "力量训练原则", "content": "建议每周至少安排 2 天抗阻训练"}], "reranked": True},
             )()
 
     shared = build_shared_rag_tools(RagManager())
 
     general = GeneralAgent(FakeClient(), "test-model")
-    technical = TrainingAgent(FakeClient(), "test-model")
-    billing = NutritionAgent(FakeClient(), "test-model")
+    training = TrainingAgent(FakeClient(), "test-model")
+    nutrition = NutritionAgent(FakeClient(), "test-model")
     escalation = EscalationAgent(FakeClient(), "test-model")
 
-    for agent in (general, technical, billing):
+    for agent in (general, training, nutrition):
         agent.set_shared_tools(shared)
         tools = agent.get_tools()
         assert "search_knowledge_base" in tools
@@ -185,7 +185,7 @@ def test_tool_use_round_trip_executes_only_whitelisted_tool():
 
     class TextBlock:
         type = "text"
-        text = "已根据 401 错误码给出排查建议。"
+        text = "已根据肌力训练资料给出动作要点。"
 
     class ToolClient:
         def __init__(self):
@@ -229,10 +229,10 @@ def test_concurrent_requests_keep_tool_traces_isolated():
     class ToolUseBlock:
         type = "tool_use"
 
-        def __init__(self, code):
-            self.id = f"toolu_{code}"
+        def __init__(self, topic):
+            self.id = f"toolu_{topic}"
             self.name = "search_knowledge_base"
-            self.input = {"query": code, "topic": "training"}
+            self.input = {"query": topic, "topic": "training"}
 
     class TextBlock:
         type = "text"
@@ -246,12 +246,12 @@ def test_concurrent_requests_keep_tool_traces_isolated():
                 messages = kwargs["messages"]
                 last_content = messages[-1]["content"]
                 if isinstance(last_content, list):
-                    code = "500" if "500" in str(last_content) else "401"
+                    topic = "硬拉" if "硬拉" in str(last_content) else "深蹲"
                     await asyncio.sleep(0)
-                    return type("Response", (), {"content": [TextBlock(f"{code} 排查完成")]})()
-                code = "500" if "500" in str(last_content) else "401"
-                await asyncio.sleep(0.01 if code == "401" else 0)
-                return type("Response", (), {"content": [ToolUseBlock(code)]})()
+                    return type("Response", (), {"content": [TextBlock(f"{topic} 解答完成")]})()
+                topic = "硬拉" if "硬拉" in str(last_content) else "深蹲"
+                await asyncio.sleep(0.01 if topic == "深蹲" else 0)
+                return type("Response", (), {"content": [ToolUseBlock(topic)]})()
 
         def __init__(self):
             self.messages = self.Messages()
@@ -260,25 +260,25 @@ def test_concurrent_requests_keep_tool_traces_isolated():
         agent = TrainingAgent(ConcurrentClient(), "test-model")
         agent.set_shared_tools(build_shared_rag_tools(RagManager()))
         return await asyncio.gather(
-            agent.handle(make_request(message="登录报 401", entities={"error_code": ["401"]})),
-            agent.handle(make_request(message="页面报 500", entities={"error_code": ["500"]})),
+            agent.handle(make_request(message="深蹲怎么练", entities={"movement": ["深蹲"]})),
+            agent.handle(make_request(message="硬拉怎么练", entities={"movement": ["硬拉"]})),
         )
 
     first, second = asyncio.run(run_both())
-    assert first.tool_traces[0]["input"] == {"query": "401", "topic": "training"}
-    assert second.tool_traces[0]["input"] == {"query": "500", "topic": "training"}
+    assert first.tool_traces[0]["input"] == {"query": "深蹲", "topic": "training"}
+    assert second.tool_traces[0]["input"] == {"query": "硬拉", "topic": "training"}
 
 
 def test_monitor_penalty_falls_back_to_general_agent():
     orchestrator = AgentOrchestrator.__new__(AgentOrchestrator)
     general = GeneralAgent(FakeClient(), "test-model")
-    technical = TrainingAgent(FakeClient(), "test-model")
-    billing = NutritionAgent(FakeClient(), "test-model")
-    technical.stats.monitor_penalty = 0.5
+    training = TrainingAgent(FakeClient(), "test-model")
+    nutrition = NutritionAgent(FakeClient(), "test-model")
+    training.stats.monitor_penalty = 0.5
     orchestrator._pool = {
         AgentType.GENERAL: [general],
-        AgentType.TRAINING: [technical],
-        AgentType.NUTRITION: [billing],
+        AgentType.TRAINING: [training],
+        AgentType.NUTRITION: [nutrition],
     }
 
     decision = orchestrator._route_decision(make_request(

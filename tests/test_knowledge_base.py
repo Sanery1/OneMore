@@ -38,7 +38,7 @@ def make_kb():
 
 def test_repeated_document_import_is_idempotent():
     kb = make_kb()
-    doc = {'title': '退款政策', 'content': '7 天内可以申请退款。'}
+    doc = {'title': '蛋白质摄入指南', 'content': '力量训练人群建议分餐补充优质蛋白质。'}
     assert kb.add_documents([doc, doc]) == 1
     assert kb.add_documents([doc]) == 1
     assert len(kb._collection.rows) == 1
