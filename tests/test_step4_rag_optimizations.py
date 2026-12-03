@@ -3,7 +3,7 @@ Step 4 单元测试：
   - EmbeddingProvider（BGE-M3 1024 维归一化、批处理、重试、缓存、Collection 维度隔离）
   - 可插拔分片器（baseline_500 / sliding_window / heading_aware / parent_child + Small-to-Big 回填）
   - 三视角异构 Query 改写（原始 / 术语化 / HyDE / Step-Back）
-  - MCPToolManager 线上 BGE-Reranker 切换、Laya/LLM 兜底与 800 字预览修复
+  - MCPToolManager 线上 BGE/Qwen3 重排切换、3 级容灾降级链与 800 字预览修复
   - Step 4 Before vs After 白皮书大屏渲染与 XSS 转义
 """
 from __future__ import annotations
@@ -306,9 +306,9 @@ async def test_execute_query_rewrite_falls_back_on_error():
 
 
 @pytest.mark.asyncio
-async def test_tool_manager_uses_dedicated_reranker_and_falls_back_to_laya(monkeypatch):
+async def test_tool_manager_uses_dedicated_reranker_and_falls_back_to_raw_vector(monkeypatch):
     monkeypatch.setenv("SILICONFLOW_API_KEY", "sf-test")
-    mgr = MCPToolManager(api_key="test", rerank_provider="rerank", rerank_fallback="laya")
+    mgr = MCPToolManager(api_key="test", rerank_provider="rerank", rerank_fallback="none")
 
     class _OkDedicated:
         async def rerank(self, query, items, top_k=5):
@@ -327,7 +327,7 @@ async def test_tool_manager_uses_dedicated_reranker_and_falls_back_to_laya(monke
     assert reranked is True
     assert [d["title"] for d in out] == ["B", "A"]
 
-    # 模拟专用 Rerank 挂掉后自动降级到本地 Laya
+    # 模拟专用 Rerank 挂掉且未启用后续降级时退回裸向量前 top_k
     class _FailDedicated:
         async def rerank(self, query, items, top_k=5):
             return RerankResult(
@@ -340,22 +340,51 @@ async def test_tool_manager_uses_dedicated_reranker_and_falls_back_to_laya(monke
                 error="503",
             )
 
-    class _OkLaya:
+    mgr._dedicated_reranker = _FailDedicated()
+    out2, reranked2 = await mgr._rerank_with_status("query", items, top_k=2)
+    assert reranked2 is False
+    assert [d["title"] for d in out2] == ["A", "B"]
+
+
+@pytest.mark.asyncio
+async def test_tool_manager_level1_exception_falls_back_to_level2_dedicated(monkeypatch):
+    """验证 3 级容灾降级链：第 1 级 Qwen3 抛异常时能自动落到第 2 级 BGE 并返回重排结果。"""
+    monkeypatch.setenv("QWEN_RERANK_API_KEY", "bce-v3-test")
+    monkeypatch.setenv("SILICONFLOW_API_KEY", "sf-test")
+    mgr = MCPToolManager(api_key="test", rerank_provider="auto", rerank_fallback="auto")
+
+    seen = {}
+
+    class _ExplodingQwen:
         async def rerank(self, query, items, top_k=5):
+            seen["qwen_query"] = query
+            raise RuntimeError("qianfan 504 gateway timeout")
+
+    class _OkDedicated:
+        async def rerank(self, query, items, top_k=5):
+            seen["bge_query"] = query
             return RerankResult(
-                reranker_name="laya",
-                model="convaiinnovations/laya:multilingual",
-                docs=[items[2], items[0]][:top_k],
-                order=[2, 0],
+                reranker_name="rerank",
+                model="BAAI/bge-reranker-v2-m3",
+                docs=[items[2], items[1]][:top_k],
+                order=[2, 1],
                 reranked=True,
-                latency_ms=8.0,
+                latency_ms=9.0,
             )
 
-    mgr._dedicated_reranker = _FailDedicated()
-    mgr._laya_reranker = _OkLaya()
-    out2, reranked2 = await mgr._rerank_with_status("query", items, top_k=2)
-    assert reranked2 is True
-    assert [d["title"] for d in out2] == ["C", "A"]
+    mgr._qwen_reranker = _ExplodingQwen()
+    mgr._dedicated_reranker = _OkDedicated()
+    items = [{"title": "A", "content": "1"}, {"title": "B", "content": "2"}, {"title": "C", "content": "3"}]
+    out, reranked = await mgr._rerank_with_status(
+        "后面背骨像小翅膀翘起来",
+        items,
+        top_k=2,
+        terminology_query="翼状肩胛",
+    )
+    assert reranked is True
+    assert [d["title"] for d in out] == ["C", "B"]
+    assert "翼状肩胛" in seen["qwen_query"]
+    assert seen["bge_query"] == "后面背骨像小翅膀翘起来"
 
 
 # ── 4. Step 4 救回错题对比与第 4 期白皮书大屏渲染 ─────────────────────────────

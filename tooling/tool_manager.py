@@ -195,8 +195,8 @@ class MCPToolManager:
             or DEFAULT_REWRITE_STRATEGY
         )
 
-        # Stage 3 线上重排配置（Step 4.5 方案二：优先百度千帆 Qwen3-Reranker-8B 单次术语拼接，
-        # 多级容灾链：Qwen3-Reranker-8B → 硅基流动免费 BAAI/bge-reranker-v2-m3 → 本地 Laya → LLM[:800]）
+        # Stage 3 线上重排配置（优先百度千帆 Qwen3-Reranker-8B 单次术语拼接，
+        # 3 级容灾链：Qwen3-Reranker-8B → 硅基流动免费 BAAI/bge-reranker-v2-m3 → LLM[:800]，最终退回裸向量兜底）
         self._rerank_provider = (
             (rerank_provider if rerank_provider is not None else os.getenv("RAG_RERANK_PROVIDER", "auto"))
             .strip()
@@ -223,7 +223,6 @@ class MCPToolManager:
         self._rerank_preview_char_limit = max(100, int(raw_preview))
         self._qwen_reranker = None
         self._dedicated_reranker = None
-        self._laya_reranker = None
 
         if rewrite_enable_thinking is not None:
             self._rewrite_enable_thinking = bool(rewrite_enable_thinking)
@@ -275,7 +274,6 @@ class MCPToolManager:
         other._rerank_preview_char_limit = self._rerank_preview_char_limit
         other._qwen_reranker = self._qwen_reranker
         other._dedicated_reranker = self._dedicated_reranker
-        other._laya_reranker = self._laya_reranker
         other._cache, other._cache_versions = {}, {}
         other._tools = {name: replace(tool) for name, tool in self._tools.items()}
         return other
@@ -607,7 +605,7 @@ class MCPToolManager:
                     ret_span.set_error(err_msg)
                 return ToolResult(success=False, data=[], tool_name=tool_name, error=err_msg)
 
-            # 4. 重排：按线上 SOTA 策略（千帆 Qwen3-Reranker-8B 单次术语拼接 → 免费 BGE → Laya → LLM）取 Top-K
+            # 4. 重排：3 级容灾链（千帆 Qwen3-Reranker-8B 单次术语拼接 → 免费 BGE → LLM[:800] → 裸向量兜底）取 Top-K
             terminology_query = str(perspectives.get("terminology") or "").strip()
             data, reranked = await self._rerank_with_status(
                 query,
@@ -638,7 +636,7 @@ class MCPToolManager:
     def _get_qwen_reranker(self):
         rr = getattr(self, "_qwen_reranker", None)
         if rr is None:
-            from evaluation.rerankers import build_qwen_reranker_from_env
+            from tooling.rerankers import build_qwen_reranker_from_env
             rr = build_qwen_reranker_from_env()
             self._qwen_reranker = rr
         return rr
@@ -646,17 +644,9 @@ class MCPToolManager:
     def _get_dedicated_reranker(self):
         rr = getattr(self, "_dedicated_reranker", None)
         if rr is None:
-            from evaluation.rerankers import DedicatedReranker
+            from tooling.rerankers import DedicatedReranker
             rr = DedicatedReranker()
             self._dedicated_reranker = rr
-        return rr
-
-    def _get_laya_reranker(self):
-        rr = getattr(self, "_laya_reranker", None)
-        if rr is None:
-            from evaluation.rerankers import LayaReranker
-            rr = LayaReranker(backend=os.getenv("LAYA_BACKEND", "local"))
-            self._laya_reranker = rr
         return rr
 
     def _format_rerank_preview(self, item: Any, limit: int) -> str:
@@ -699,11 +689,10 @@ class MCPToolManager:
         """
         对召回结果按相关性重排，取 Top-K。
 
-        Step 4.5 方案二线上落地：
-          - 默认优先使用百度千帆 `Qwen3-Reranker-8B`（单次术语拼接：将 Stage 2 `terminology` 拼入括号线索，
-            1 次请求吃满 LLM 底座推理上限与 100% 负样本拦截）；
-          - 多级自动容灾降级链：千帆 `Qwen3-Reranker-8B` → 硅基流动免费 `BAAI/bge-reranker-v2-m3`（纯原句）
-            → 本地 `Laya` 决策模型 → `LLM[:800]`（关思考模式）。
+        线上 3 级容灾降级链：
+          1. 百度千帆 `Qwen3-Reranker-8B`（单次术语拼接）
+          2. 硅基流动免费 `BAAI/bge-reranker-v2-m3`（纯原句）
+          3. `LLM[:800]`（关思考模式）；若无可用 LLM 或仍失败则退回裸向量 `items[:top_k]` 兜底。
         """
         if len(items) <= top_k:
             compact_before = intern_docs_in_current_trace(items)
@@ -757,44 +746,37 @@ class MCPToolManager:
                     if term_augment
                     else query
                 )
-                q_res = await qwen_rr.rerank(qwen_query, items, top_k=top_k)
-                if q_res.reranked:
-                    return q_res.docs, True
-                logger.warning("百度千帆 Qwen3-Reranker 失败 (%s)，自动降级至容灾链", q_res.error)
+                try:
+                    q_res = await qwen_rr.rerank(qwen_query, items, top_k=top_k)
+                    if q_res.reranked:
+                        return q_res.docs, True
+                    logger.warning("百度千帆 Qwen3-Reranker 失败 (%s)，自动降级至 3 级容灾链", q_res.error)
+                except Exception as ex:
+                    logger.warning("百度千帆 Qwen3-Reranker 异常 (%s)，自动降级至 3 级容灾链", ex)
             else:
-                logger.warning("未配置 QWEN_RERANK_API_KEY，跳过千帆重排进入容灾链")
+                logger.warning("未配置 QWEN_RERANK_API_KEY，跳过千帆重排进入 3 级容灾链")
 
             if fallback_mode in {"auto", "rerank"} and has_rerank_key:
                 # BGE 568M 小模型兜底严格使用纯原始 query，守住 100% 负样本拦截率
-                bge_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
-                if bge_res.reranked:
-                    return bge_res.docs, True
-                logger.warning("兜底 BGE-Reranker 失败 (%s)，继续降级", bge_res.error)
-            if fallback_mode in {"auto", "laya"}:
-                laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
-                if laya_res.reranked:
-                    return laya_res.docs, True
+                try:
+                    bge_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
+                    if bge_res.reranked:
+                        return bge_res.docs, True
+                    logger.warning("兜底 BGE-Reranker 失败 (%s)，继续降级", bge_res.error)
+                except Exception as ex:
+                    logger.warning("兜底 BGE-Reranker 异常 (%s)，继续降级", ex)
             if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
                 return await self._rerank_with_llm(query, items, top_k)
             return items[:top_k], False
 
         if effective_provider == "rerank":
-            rr_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
-            if rr_res.reranked:
-                return rr_res.docs, True
-            logger.warning("专用 BGE-Reranker 失败 (%s)，尝试降级兜底", rr_res.error)
-            if fallback_mode in {"auto", "laya"}:
-                laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
-                if laya_res.reranked:
-                    return laya_res.docs, True
-            if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
-                return await self._rerank_with_llm(query, items, top_k)
-            return items[:top_k], False
-
-        if effective_provider == "laya":
-            laya_res = await self._get_laya_reranker().rerank(query, items, top_k=top_k)
-            if laya_res.reranked:
-                return laya_res.docs, True
+            try:
+                rr_res = await self._get_dedicated_reranker().rerank(query, items, top_k=top_k)
+                if rr_res.reranked:
+                    return rr_res.docs, True
+                logger.warning("专用 BGE-Reranker 失败 (%s)，尝试降级兜底", rr_res.error)
+            except Exception as ex:
+                logger.warning("专用 BGE-Reranker 异常 (%s)，尝试降级兜底", ex)
             if fallback_mode in {"auto", "llm"} and getattr(self, "_client", None) is not None:
                 return await self._rerank_with_llm(query, items, top_k)
             return items[:top_k], False

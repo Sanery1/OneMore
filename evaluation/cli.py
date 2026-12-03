@@ -2,11 +2,11 @@
 EchoMind 统一评测命令行入口（Step 2）
 
 常用命令：
-  1. 短卡片 91 题三阶段 + 三方重排横评（LLM vs 专用 Rerank vs Jev）：
-     python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank,jev
+  1. 短卡片 91 题三阶段 + 重排横评（LLM vs 专用 Rerank）：
+     python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank
 
   2. 快速冒烟试跑（仅跑前 10 题验证 API 连通性与可视化输出）：
-     python -m evaluation.cli rag --limit 10 --rerankers llm,rerank,jev
+     python -m evaluation.cli rag --limit 10 --rerankers llm,rerank
 
   3. 仅离线从 Step 1 traces.jsonl 回放评测：
      python -m evaluation.cli rag --offline-from-traces data/traces/traces.jsonl
@@ -14,8 +14,8 @@ EchoMind 统一评测命令行入口（Step 2）
   4. 导入 2 篇 20 万字训练长文档到独立隔离 Collection，并自动生成长文档测试集草稿：
      python -m evaluation.cli longdoc-ingest --input-dir data/eval/long_docs --suite-out data/eval/suites/rag_longdoc_v1.json
 
-  5. 在独立长文档集合上跑三阶段 + 三方重排横评基线：
-     python -m evaluation.cli rag --suite data/eval/suites/rag_longdoc_v1.json --kb-mode longdoc --rerankers llm,rerank,jev
+  5. 在独立长文档集合上跑三阶段 + 重排横评基线：
+     python -m evaluation.cli rag --suite data/eval/suites/rag_longdoc_v1.json --kb-mode longdoc --rerankers llm,rerank
 """
 from __future__ import annotations
 
@@ -104,7 +104,7 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
         print("错误：测试集为空。", file=sys.stderr)
         return 1
 
-    # 在已有报告的同一候选池上增量补跑新的重排器（如补跑本地 Laya，100% 公平零重复开销）
+    # 在已有报告的同一候选池上增量补跑新的重排器（100% 公平零重复开销）
     if args.augment_report:
         base_report = json.loads(pathlib.Path(args.augment_report).read_text(encoding="utf-8"))
         traces_src = args.traces_in or args.traces_out
@@ -115,7 +115,6 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
             llm_client=_build_anthropic_client() if "llm" in reranker_names else None,
             llm_model=os.getenv("ANTHROPIC_MODEL") or "claude-sonnet-4-20250514",
             llm_preview_char_limit=args.llm_preview_chars,
-            jev_mode=args.jev_mode,
         )
         try:
             report = await augment_rag_report_with_rerankers(
@@ -208,7 +207,6 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
         llm_client=llm_client,
         llm_model=llm_model,
         llm_preview_char_limit=args.llm_preview_chars,
-        jev_mode=args.jev_mode,
     )
 
     trace_store = TraceStore(path=args.traces_out) if args.traces_out else None
@@ -654,16 +652,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     # rag 子命令
-    p_rag = sub.add_parser("rag", help="运行独立 RAG 三阶段评测（含 Stage 3 三方重排横评）")
+    p_rag = sub.add_parser("rag", help="运行独立 RAG 三阶段评测（含 Stage 3 重排横评）")
     p_rag.add_argument("--suite", default="data/eval/suites/rag_retrieval_v1.json", help="RAG 金标测试集路径")
-    p_rag.add_argument("--rerankers", default="llm,rerank,laya", help="逗号分隔的 Stage 3 重排器列表：llm,rerank,laya,jev")
+    p_rag.add_argument("--rerankers", default="llm,rerank", help="逗号分隔的 Stage 3 重排器列表：llm,rerank")
     p_rag.add_argument("--top-k", type=int, default=5, help="最终评估 Top-K（默认 5）")
     p_rag.add_argument("--recall-k", type=int, default=5, help="每条子查询召回数量（默认 5）")
     p_rag.add_argument("--limit", type=int, default=0, help="仅评测前 N 题（0 表示全部）")
     p_rag.add_argument("--concurrency", type=int, default=2, help="题目并发度（默认 2）")
     p_rag.add_argument("--no-rewrite", action="store_true", help="跳过 LLM Query 改写（离线/省额度调试用）")
     p_rag.add_argument("--llm-preview-chars", type=int, default=200, help="LLM 重排截断字数（默认 200 作为 Before 基线）")
-    p_rag.add_argument("--jev-mode", default=None, choices=["score", "noul", "both"], help="覆盖 JEV_MODE（默认读环境变量 score）")
     p_rag.add_argument("--kb-mode", default="default", choices=["default", "longdoc"], help="default=27篇短卡片库，longdoc=独立长文档库")
     p_rag.add_argument("--embedding-provider", default="auto", choices=["auto", "siliconflow", "openai", "local"], help="Embedding 提供方（默认 auto 优先 BAAI/bge-m3）")
     p_rag.add_argument("--chunking", default="baseline_500", choices=["baseline_500", "sliding_window", "heading_aware", "parent_child"], help="分片策略")
@@ -701,7 +698,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ab.add_argument("--reset", action="store_true", help="重新构建全部测试向量集合")
     p_ab.add_argument("--skip-llm-rerank", action="store_true", help="跳过 LLM[:200]/LLM[:800] 重排对照以节省额度")
     p_ab.add_argument("--include-sota-rerank", action="store_true", help="加入 SOTA 精排决赛组（双路术语增强 BGE / 百度千帆 Qwen3-Reranker-8B / 置信度门控级联）")
-    p_ab.add_argument("--include-laya", action="store_true", help="叠加本地 Laya 决策模型重排对照")
     p_ab.add_argument("--output", default="data/eval/ablation_reports/latest.json", help="输出消融报告 JSON 路径")
     p_ab.add_argument("--html", default="data/eval/ablation_reports/ablation_dashboard.html", help="输出白皮书 HTML 路径")
 
@@ -763,7 +759,6 @@ async def _run_ablate(args: argparse.Namespace) -> int:
         reset_collections=args.reset,
         best_chunking=args.best_chunking,
         include_llm_rerank=not args.skip_llm_rerank,
-        include_laya=args.include_laya,
         include_sota_rerank=args.include_sota_rerank,
         progress_cb=lambda msg: print(msg, flush=True),
     )

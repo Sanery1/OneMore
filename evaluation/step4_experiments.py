@@ -9,7 +9,7 @@ Step 4 RAG 系统优化 Before/After 自动化消融实验运行器（实验 A /
   - C (标题感知分块)   : Markdown / 中文章节层级路径注入每个切片头部
   - D (父子分块)       : Small-to-Big（260 字子块检索 -> 1000 字完整父段落回填）
   - F (三视角异构改写) : 原 Query + 术语化 + HyDE + Step-Back vs 旧同质改写
-  - E (重排修复+落地)  : LLM[:200] vs LLM[:800] vs BAAI/bge-reranker-v2-m3 vs Laya
+  - E (重排修复+落地)  : LLM[:200] vs LLM[:800] vs BAAI/bge-reranker-v2-m3 vs Qwen3-Reranker-8B
 """
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ from evaluation.rerankers import (
     CascadeReranker,
     DedicatedReranker,
     LLMReranker,
-    LayaReranker,
     QueryAugmentedReranker,
     build_qwen_reranker_from_env,
 )
@@ -143,12 +142,6 @@ STRATEGY_META: Dict[str, Dict[str, str]] = {
         "name": "实验 E · 置信度门控级联（双路 BGE → 灰区 LLM[:800]）",
         "group": "rerank",
         "description": "低分(<0.25)直接拒答守住100%负样本拦截 + 高置信快速放行 + 仅灰区 Top-8 升级 LLM[:800] 终审",
-    },
-    "E_laya": {
-        "code": "E2",
-        "name": "实验 E 兜底 · Laya 本地决策模型重排",
-        "group": "rerank",
-        "description": "完整优化闭环下的离线本地兜底方案：convaiinnovations/laya:multilingual",
     },
 }
 
@@ -545,7 +538,6 @@ async def run_dataset_ablation(
     reset_collections: bool = False,
     best_chunking_override: str = "auto",
     include_llm_rerank: bool = True,
-    include_laya: bool = False,
     include_sota_rerank: bool = False,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -699,7 +691,7 @@ async def run_dataset_ablation(
     strategies_summary["F_hetero_rewrite"] = f1_sum
     per_case_maps["F_hetero_rewrite"] = f1_cases
 
-    # ── 4. 实验 E（重排对比：LLM[:200] / LLM[:800] / BGE / 双路增强 / 千帆Qwen3-8B / 级联 / Laya）──
+    # ── 4. 实验 E（重排对比：LLM[:200] / LLM[:800] / BGE / 双路增强 / 千帆Qwen3-8B / 级联）──
     term_by_query: Dict[str, str] = {
         c.query: str((hetero_perspectives.get(c.case_id) or {}).get("terminology") or "").strip()
         for c in cases
@@ -763,9 +755,6 @@ async def run_dataset_ablation(
                 ),
             ))
 
-    if include_laya:
-        rerankers_to_run.append(("E_laya", LayaReranker(backend="local")))
-
     try:
         for exp_key, rr in rerankers_to_run:
             sum_r, cases_r = await _evaluate_reranker_on_pool(
@@ -786,7 +775,6 @@ async def run_dataset_ablation(
         "F_legacy_rewrite", "F_hetero_rewrite",
         "A_baseline", "E_llm_200", "E_llm_800", "E_bge_rerank",
         "E_bge_dual", "E_qwen_rerank", "E_qwen_dual", "E_cascade_bge_qwen", "E_cascade_bge_llm",
-        "E_laya",
     ]
     for key in order_keys:
         if key not in strategies_summary:
@@ -914,7 +902,6 @@ async def run_full_step4_ablation(
     reset_collections: bool = False,
     best_chunking: str = "auto",
     include_llm_rerank: bool = True,
-    include_laya: bool = False,
     include_sota_rerank: bool = False,
     progress_cb: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -935,7 +922,6 @@ async def run_full_step4_ablation(
                 reset_collections=reset_collections,
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
-                include_laya=include_laya,
                 include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
@@ -952,7 +938,6 @@ async def run_full_step4_ablation(
                 reset_collections=reset_collections,
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
-                include_laya=include_laya,
                 include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
@@ -970,7 +955,6 @@ async def run_full_step4_ablation(
                 reset_collections=reset_collections,
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
-                include_laya=include_laya,
                 include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )
@@ -988,7 +972,6 @@ async def run_full_step4_ablation(
                 reset_collections=reset_collections,
                 best_chunking_override=best_chunking,
                 include_llm_rerank=include_llm_rerank,
-                include_laya=include_laya,
                 include_sota_rerank=include_sota_rerank,
                 progress_cb=progress_cb,
             )

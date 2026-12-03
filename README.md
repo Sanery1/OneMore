@@ -33,7 +33,7 @@ FitQNA 是基于多 Agent 协同、Memory V2 与 SOTA RAG 架构构建的健身�
 |---|---|
 | 三路意图识别与切分门控 | LLM + `BAAI/bge-m3` 向量 + Pattern 规则融合识别意图、拆分子问题（`BusinessAnalysis.questions`）并执行确定性检索门控（纯纠偏/纯背景/纯计算免无效检索），全字段落入 Trace。 |
 | 主辅 Agent 路由与合成 | 在 General、Training、Nutrition、Escalation 之间动态路由；跨领域问题并行执行主辅 Agent，经关思考优化的 `ResponseComposer` 统一去重合成。 |
-| SOTA RAG 检索链路 | 全栈统一 `BAAI/bge-m3`（1024 维）+ 无冗余 `parent_child` 父子分块（Sibling Stitching，存储省 77.7%）+ 四路三视角异构改写（原句/术语化/HyDE/Step-Back）+ 百度千帆 `Qwen3-Reranker-8B` 术语拼接精排与 4 级容灾降级链。 |
+| SOTA RAG 检索链路 | 全栈统一 `BAAI/bge-m3`（1024 维）+ 无冗余 `parent_child` 父子分块（Sibling Stitching，存储省 77.7%）+ 四路三视角异构改写（原句/术语化/HyDE/Step-Back）+ 百度千帆 `Qwen3-Reranker-8B` 术语拼接精排与 3 级容灾降级链。 |
 | Memory V2 分层记忆 | PostgreSQL + pgvector 作为个人长期记忆唯一权威主库（按角色最小权限投影），Redis 负责会话锁、幂等回执与热缓存，Outbox 异步慢路径维护摘要与画像；开发环境缺省自动回退内存存储。 |
 | 标准 MCP 与本地计算 | 通过官方 `mcp==1.26.0` SDK 暴露本地知识库并支持接入外部 MCP；内置 8 个零幻觉确定性健身/营养计算工具。 |
 | 动态 Skills | 从 `skills/<名称>/SKILL.md` 加载业务规范，按 Agent 和关键词动态注入提示词，支持运行时热重载。 |
@@ -205,7 +205,7 @@ docker compose --env-file ../EchoMind/.env up -d --build
 | `CHROMA_PERSIST_DIRECTORY` | development 无法连接远端 ChromaDB 时的本地存储路径；容器内为 `/app/data/chroma`。production 连接失败时中止启动。 |
 | `ECHOMIND_SEED_DEMO_DOCS` | development 空库是否自动导入 27 条精审健身短卡片，默认 `true`；production 始终禁止自动导入。 |
 | `RAG_EMBEDDING_PROVIDER` / `RAG_CHUNKING_STRATEGY` | RAG 向量与分片策略，默认 `auto`（优先免费 `BAAI/bge-m3` 1024 维，隔离集合 `fitness_knowledge_bge_m3_v2`）+ `parent_child` 无冗余父子分块。 |
-| `RAG_REWRITE_STRATEGY` / `RAG_RERANK_PROVIDER` | 默认 `heterogeneous` 四路三视角异构改写 + `auto`（优先千帆 `Qwen3-Reranker-8B` 单次术语拼接，4 级容灾降级至免费 BGE / 本地 Laya / LLM）。 |
+| `RAG_REWRITE_STRATEGY` / `RAG_RERANK_PROVIDER` | 默认 `heterogeneous` 四路三视角异构改写 + `auto`（优先千帆 `Qwen3-Reranker-8B` 单次术语拼接，3 级容灾降级至免费 BGE / LLM[:800] / 裸向量）。 |
 | `ECHOMIND_INTENT_TIMEOUT_S` / `ECHOMIND_LLM_TIMEOUT_S` / `ECHOMIND_COMPOSER_TIMEOUT_S` | 意图识别、Agent 与汇总节点超时，默认 8 / 15 / 15 秒（Composer 默认关闭 thinking 避免空输出截断）；受聊天 50 秒总预算限制。 |
 | `LOG_LEVEL` | 日志级别，默认 `INFO`。 |
 | `INTENT_EMBEDDING_PROVIDER` | `auto`、`local` 或 `siliconflow`，默认 `auto`，见下一节。 |
@@ -513,8 +513,8 @@ queued -> running -> completed
 离线评测命令行入口（`python -m evaluation.cli`）：
 
 ```bash
-# 独立 RAG 三阶段与三方重排横评
-python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank,laya
+# 独立 RAG 三阶段与重排横评
+python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank
 
 # Step 4 / 4.5 Before vs After 消融闭环
 python -m evaluation.cli ablate --datasets short_lite,longdoc_hard --include-sota-rerank
@@ -680,7 +680,7 @@ core/skill_loader.py            Skills 动态加载、匹配与热重载
 core/access.py                  API 身份与角色校验
 memory/                         Memory V2（PostgreSQL + pgvector 主库、Redis 缓存与 Outbox 慢路径）
 tooling/                        工具框架与 RAG 管线
-  tool_manager.py               缓存、超时、熔断、四路改写与 4 级容灾重排链路
+  tool_manager.py               缓存、超时、熔断、四路改写与 3 级容灾重排链路
   knowledge_base.py             ChromaDB 维度隔离集合、分片入库与父子拼接回填
   chunking.py                   4 种可插拔分片器（含无冗余 parent_child Sibling Stitching）
   query_rewrite.py              四路三视角异构改写（原句 / 术语化 / HyDE / Step-Back）

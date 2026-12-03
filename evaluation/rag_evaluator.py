@@ -1206,7 +1206,7 @@ async def augment_rag_report_with_rerankers(
 ) -> Dict[str, Any]:
     """
     在已有评测报告和对应 Trace 的同一批 Stage 2 候选池上增量补跑新的 Stage 3 重排器
-    （例如在已跑完 llm + rerank 的基线上，零重复开销、100% 同候选集公平补跑本地 Laya）。
+    （例如在已跑完 llm + rerank 的基线上，零重复开销、100% 同候选集公平补跑新重排器）。
     """
     t0 = time.monotonic()
     top_k = int(report.get("top_k") or 5)

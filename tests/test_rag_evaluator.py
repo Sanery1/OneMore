@@ -1,5 +1,5 @@
 """
-Step 2 单元测试：独立 RAG 三阶段评测、三路重排适配器（LLM / 专用 Rerank / Jev）、
+Step 2 单元测试：独立 RAG 三阶段评测、重排适配器（LLM / 专用 Rerank）、
 91 条金标集完整性、长文档工具及第 2 期白皮书可视化大屏。
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from evaluation.rag_evaluator import (
     load_rag_suite,
     match_doc_target,
 )
-from evaluation.rerankers import DedicatedReranker, JevReranker, LLMReranker, LayaReranker
+from evaluation.rerankers import DedicatedReranker, LLMReranker
 from monitor.tracing import TraceStore
 
 
@@ -102,7 +102,7 @@ def test_compute_ranking_metrics_dedupes_multi_chunk_and_handles_negatives():
     assert m_neg_fp["negative_rejected"] is False
 
 
-# ── 2. 三路重排适配器（LLM / 专用 Rerank / Jev）────────────────────────────────
+# ── 2. 重排适配器（LLM / 专用 Rerank）─────────────────────────────────────────
 
 class _FakeAnthropicMessages:
     def __init__(self, text: str, stop_reason: str = "end_turn"):
@@ -188,97 +188,6 @@ async def test_dedicated_reranker_reorders_and_retries_429():
     assert res.estimated_cost_usd == 0.0
 
 
-@pytest.mark.asyncio
-async def test_jev_reranker_score_and_both_modes_with_threshold_stats():
-    seen_payloads: List[Dict[str, Any]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert str(request.url) == "https://api.typesafe.ai/v1/systemone"
-        assert request.headers["Authorization"] == "Bearer test-jev-key"
-        body = json.loads(request.content.decode("utf-8"))
-        seen_payloads.append(body)
-        title = body["state"]["title"]
-        mapping = {
-            "精确命中": (0.95, 0.96),
-            "关键词沾边": (0.42, 0.35),
-            "完全噪音": (0.05, 0.04),
-        }
-        sc, nl = mapping[title]
-        return httpx.Response(
-            200,
-            json={
-                "model": "jev-latest",
-                "answers": {
-                    "relevance": {"type": "score", "score": sc},
-                    "is_relevant": {"type": "noul", "noul": nl},
-                },
-                "usage": {"input_tokens": 100, "output_tokens": 8},
-            },
-        )
-
-    transport = httpx.MockTransport(handler)
-    async with httpx.AsyncClient(transport=transport) as client:
-        jev = JevReranker(
-            api_key="test-jev-key",
-            mode="both",
-            filter_threshold=0.2,
-            apply_filter=False,
-            http_client=client,
-        )
-        candidates = [
-            {"document_id": "d0", "title": "完全噪音", "content": "无关文本"},
-            {"document_id": "d1", "title": "关键词沾边", "content": "部分相关"},
-            {"document_id": "d2", "title": "精确命中", "content": "准确答案"},
-        ]
-        res = await jev.rerank("测试问句", candidates, top_k=3)
-
-    assert res.reranked is True
-    assert res.order == [2, 1, 0]
-    assert [d["document_id"] for d in res.docs] == ["d2", "d1", "d0"]
-    assert res.docs[0]["jev_score"] == pytest.approx(0.95)
-    assert res.docs[0]["jev_noul"] == pytest.approx(0.96)
-    assert len(res.filtered_out) == 1
-    assert res.filtered_out[0]["document_id"] == "d0"
-    assert res.input_tokens == 300
-    assert res.estimated_cost_usd > 0
-    assert "relevance" in seen_payloads[0]["questions"]
-    assert "is_relevant" in seen_payloads[0]["questions"]
-
-
-@pytest.mark.asyncio
-async def test_laya_reranker_local_batch_score_and_noul_filtering():
-    class _FakeLayaAgent:
-        def predict_batch(self, states, questions):
-            assert "relevance" in questions and "is_relevant" in questions
-            out = []
-            for st in states:
-                p = st["passage"]
-                if "精确命中" in p:
-                    out.append({"answers": {"relevance": {"score": 0.92}, "is_relevant": {"probability": 0.94}}})
-                elif "部分沾边" in p:
-                    out.append({"answers": {"relevance": {"score": 0.45}, "is_relevant": {"probability": 0.41}}})
-                else:
-                    out.append({"answers": {"relevance": {"score": 0.08}, "is_relevant": {"probability": 0.06}}})
-            return out
-
-    rr = LayaReranker(backend="local", mode="both", filter_threshold=0.2, agent=_FakeLayaAgent())
-    candidates = [
-        {"document_id": "d0", "title": "完全无关", "content": "噪音"},
-        {"document_id": "d1", "title": "部分沾边", "content": "一般"},
-        {"document_id": "d2", "title": "精确命中", "content": "核心答案"},
-    ]
-    res = await rr.rerank("测试问句", candidates, top_k=3)
-    assert res.reranked is True
-    assert res.reranker_name == "laya"
-    assert res.order == [2, 1, 0]
-    assert [d["document_id"] for d in res.docs] == ["d2", "d1", "d0"]
-    assert res.docs[0]["laya_score"] == pytest.approx(0.92)
-    assert res.docs[0]["laya_noul"] == pytest.approx(0.94)
-    assert res.estimated_cost_usd == 0.0
-    assert len(res.filtered_out) == 1
-    assert res.filtered_out[0]["document_id"] == "d0"
-
-
 # ── 3. 三阶段评测器、Trace 回放与白皮书可视化大屏 ─────────────────────────────
 
 class _StubReranker(LLMReranker):
@@ -331,11 +240,11 @@ async def test_rag_evaluator_three_stages_trace_replay_and_dashboard(tmp_path: p
     trace_path = tmp_path / "rag_traces.jsonl"
     trace_store = TraceStore(path=trace_path)
 
-    # llm 没把 target 放第 1，rerank 和 jev 都放第 1，且 jev 更快
+    # llm 没把 target 放第 1，rerank 和 qwen_rerank 都放第 1，且 qwen_rerank 更快
     rerankers = [
         _StubReranker("llm", "mock-llm", prefer_doc_id="noise_1", latency_ms=420.0),
         _StubReranker("rerank", "bge-reranker-v2-m3", prefer_doc_id="target_doc", latency_ms=95.0),
-        _StubReranker("jev", "jev-latest", prefer_doc_id="target_doc", latency_ms=55.0),
+        _StubReranker("qwen_rerank", "qwen3-reranker-8b", prefer_doc_id="target_doc", latency_ms=55.0),
     ]
 
     cases = [
@@ -374,12 +283,12 @@ async def test_rag_evaluator_three_stages_trace_replay_and_dashboard(tmp_path: p
     assert report["stages"]["stage2_rewrite"]["recall_all"] == 1.0
     assert report["stages"]["rewrite_gain"]["recall_all"] == 1.0
 
-    # Stage 3 横评：rerank 与 jev 同为 1.0，但 jev 延迟更低，应被推荐
+    # Stage 3 横评：rerank 与 qwen_rerank 同为 1.0，但 qwen_rerank 延迟更低，应被推荐
     cmp = report["stages"]["stage3_comparison"]
     assert cmp["rerankers"]["llm"]["hit_at_1"] == 0.0
     assert cmp["rerankers"]["rerank"]["hit_at_1"] == 1.0
-    assert cmp["rerankers"]["jev"]["hit_at_1"] == 1.0
-    assert cmp["recommended"] == "jev"
+    assert cmp["rerankers"]["qwen_rerank"]["hit_at_1"] == 1.0
+    assert cmp["recommended"] == "qwen_rerank"
 
     # 验证离线 Trace 回放评测
     loaded_traces = TraceStore.load_from_jsonl(trace_path, limit=10)
