@@ -35,6 +35,8 @@ Thumbs.db
 build-image*.sh
 
 # ChromaDB 本地数据
+data/chroma/
+data/chroma_*/
 *.sqlite3
 
 # 备份文件
