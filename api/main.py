@@ -52,7 +52,6 @@ _monitor      = None
 _evaluator    = None
 _eval_orchestrator = None
 _eval_tool_manager = None
-_skill_manager = None
 _profile_updater = None
 from evaluation.jobs import EvaluationJobs
 _eval_jobs = EvaluationJobs()
@@ -73,7 +72,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _skill_manager, _profile_updater
+    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _profile_updater
 
     from core.access import identity
     identity("")  # 启动时验证生产鉴权配置
@@ -86,7 +85,6 @@ async def lifespan(app: FastAPI):
     from tooling.tool_manager import MCPToolManager, Tool
     from memory.conversation_memory import MemoryManager
     from monitor.performance_monitor import PerformanceMonitor
-    from core.skill_loader import SkillManager
 
     cfg = _anthropic_cfg()
     logger.info(f"模型: {cfg['model']}  base_url: {cfg.get('base_url', '(官方)')}")
@@ -98,14 +96,6 @@ async def lifespan(app: FastAPI):
         model=cfg["model"],
     )
 
-    # Skills：启动时从目录加载业务能力说明，并在 Agent 调用 LLM 时动态注入。
-    skills_dir = os.getenv("ECHOMIND_SKILLS_DIR", str(pathlib.Path(_ROOT) / "skills"))
-    _skill_manager = SkillManager(
-        root_dir=skills_dir,
-        max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
-    )
-    _skill_manager.load()
-
     from monitor.tracing import TraceStore, default_trace_path
 
     # Agent 编排器（线上独立落盘 traces.jsonl）
@@ -113,7 +103,6 @@ async def lifespan(app: FastAPI):
         api_key=cfg["api_key"],
         base_url=cfg.get("base_url"),
         model=cfg["model"],
-        skill_manager=_skill_manager,
         trace_store=TraceStore(path=default_trace_path("online")),
         trace_source="online",
     )
@@ -231,7 +220,6 @@ async def lifespan(app: FastAPI):
         api_key=cfg["api_key"],
         base_url=cfg.get("base_url"),
         model=cfg["model"],
-        skill_manager=_skill_manager,
         trace_store=TraceStore(path=default_trace_path("eval")),
         trace_source="eval",
     )
@@ -327,7 +315,7 @@ async def access_control(request: HTTPRequest, call_next):
         if not account:
             return JSONResponse({"detail": "需要有效 Bearer Token"}, status_code=401)
         reader = (
-            request.url.path in {"/chat", "/search", "/knowledge/stats", "/skills", "/mcp", "/mcp/"}
+            request.url.path in {"/chat", "/search", "/knowledge/stats", "/mcp", "/mcp/"}
             or request.url.path == "/memory"
             or request.url.path.startswith("/memory/")
         )
@@ -395,25 +383,6 @@ async def health():
     if _orchestrator is None:
         raise HTTPException(503, "服务未就绪")
     return {"status": "ok", "agents": {} if os.getenv("ECHOMIND_API_TOKENS") else _orchestrator.get_stats()}
-
-
-@app.get("/skills", tags=["Skills"])
-async def skills_summary():
-    """查看当前已加载的 Skills，便于确认热加载结果和排查解析错误。"""
-    if _skill_manager is None:
-        raise HTTPException(503, "Skills 未初始化")
-    return _skill_manager.summary()
-
-
-@app.post("/skills/reload", tags=["Skills"])
-async def reload_skills():
-    """运行时重新扫描 Skill 目录，不需要重启服务。"""
-    if _skill_manager is None:
-        raise HTTPException(503, "Skills 未初始化")
-    _skill_manager.reload()
-    if _orchestrator is not None:
-        _orchestrator.set_skill_manager(_skill_manager)
-    return _skill_manager.summary()
 
 
 @app.post("/chat", response_model=ChatResponse)
@@ -1278,21 +1247,14 @@ async def _cli():
 
     from agents.agent_orchestrator import AgentOrchestrator, Request
     from memory.conversation_memory import MemoryManager, MsgRole
-    from core.skill_loader import SkillManager
 
     cfg = _anthropic_cfg()
-    skill_manager = SkillManager(
-        root_dir=os.getenv("ECHOMIND_SKILLS_DIR", str(pathlib.Path(_ROOT) / "skills")),
-        max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
-    )
-    skill_manager.load()
     from monitor.tracing import TraceStore, default_trace_path
 
     orch = AgentOrchestrator(
         api_key=cfg["api_key"],
         base_url=cfg.get("base_url"),
         model=cfg["model"],
-        skill_manager=skill_manager,
         trace_store=TraceStore(path=default_trace_path("online")),
         trace_source="cli",
     )

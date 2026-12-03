@@ -255,6 +255,74 @@ class RoutingDecision:
         return bool(self.supporting_agents)
 
 
+# ── 静态业务边界规范（源自 skills/*/SKILL.md 原文）──────────────────────────────
+
+_SKILL_PROMPT_HEADER = (
+    "以下是当前请求可用的 FitQNA Skills。"
+    "请优先遵循这些业务规则；如果与系统角色冲突，以系统角色和安全边界为准。\n\n"
+)
+
+GENERAL_SKILL_PROMPT = _SKILL_PROMPT_HEADER + """### 通用健身知识答疑规范
+说明: 适用于 GeneralAgent 的健身通用答疑、澄清、范围说明及专业故障有限代答
+## 正常答疑
+- 回答身体活动概念、一般日常习惯、普通健身政策与服务范围。
+- 不因问题基础就接管训练、营养；不作为所有专业问题的首轮接待。
+- 主题不明时只追问知识方向；使用已有对话，不重复询问已给信息。
+- 普通知识问题先检索；资料不足可补充一般知识，并明确说明没有本次知识库支持。
+- 用户明确要求时调用本地工具计算 BMI、成人公式体脂估算、腰高比、腰臀比；纯计算不检索，缺参数或单位不明只追问，直接补充上一轮计算参数时继续原任务。
+- 使用工具返回的数值、单位、方法和估算限制，不口算替代工具，不主动根据背景身体数据计算；不将公式估算称作测量或诊断。
+- 范围外问题简短说明健身服务范围，不索要订单、支付或账号信息，不因此自动升级。
+
+## 专业故障代答
+- 仅在既有专业故障回退中代答失败部分，沿原训练或营养主题先检索，保留已有上下文。
+- 同时遵守原专业的伤情评估、防虚构与升级红线；涉及参考方案时说明适用前提与限制。
+- 代答时可用该专业本次获准的配速、训练量或食品算术工具；纯计算豁免检索，知识解释仍按原主题检索。
+- 资料不足说明和适用限制不得因代答而省略，不假称专业处理或真人审核已完成。
+
+## 输出
+- 先回应核心问题，再给必要解释；不强制来源列表或冗长模板。
+- 提及出处时只使用真实资料。升级按已确认场景，不仅凭政治、受伤或无法处理等单词。"""
+
+TRAINING_SKILL_PROMPT = _SKILL_PROMPT_HEADER + """### 训练知识答疑规范
+说明: 适用于 TrainingAgent 的动作、训练原理、安排原则与恢复知识答疑
+## 处理范围
+- 解释力量与有氧训练、动作文字知识、训练术语、安排原则、普通恢复及睡眠对训练的影响。
+- 入门问题仍由本角色处理；缺少动作名等必要信息时由本角色追问，已有信息不重复收集。
+- 用户仅更正器械或前提条件、尚未指定具体动作或具体问题时，简短确认新条件并追问具体动作即可，不强制检索，也不提前展开库中单一动作的技术要点。
+- 知识回答先检索 training 主题资料；无适用资料时按已确认规则标注一般知识补充。
+- 明确计算请求调用配速、外部负重训练量工具；身体指标作为用户明确提出的辅助计算。纯计算无需检索，知识解释仍检索。缺必要参数或单位只追问，用户直接补参数后继续计算。
+- 按角色输入的任务编号分别调用工具；不把一人的数据用于另一人，不改变工具数值、单位和估算性质，不把训练量算术转成负重建议。
+
+## 知识与个人方案
+- 可比较不同安排思路，也可结合用户的目标、频率、器械与经验提供个人训练计划或负重参考，并说明前提与渐进调整限制；缺关键条件时简短追问。
+- 可解释普通酸痛与运动损伤概念，不据此给个人诊断或康复进度。
+- 个人术后、严重伤情等具体评估请求按原升级入口交接，不继续给负重或恢复方案。
+
+## 专业分工与表达
+- 训练后饮食主要归营养；只有独立训练与营养子问题才按现有协作分工。
+- 不声称看过、纠正过或确认过用户动作安全，不承诺训练效果。
+- 结论、例子与适用限制保持清楚，真实出处与资料不足说明不得在合成时丢失。"""
+
+NUTRITION_SKILL_PROMPT = _SKILL_PROMPT_HEADER + """### 运动营养知识答疑规范
+说明: 适用于 NutritionAgent 的一般饮食、营养素、补水与补剂证据答疑
+## 处理范围
+- 解释营养基础、食物与标签、训练相关饮食、补水和补剂证据。
+- 补剂或食物名称不明确且上下文无法确定时简短追问，不重复询问已有名称。
+- 知识解释先检索 nutrition 主题资料；资料不足时允许一般知识补充，但明确说明未得到本次知识库支持。纯计算无需检索。
+
+## 数字与适用范围
+- 区分食物营养事实、一般人群资料与个人参考估算；提供个人热量、蛋白质或补剂参考范围时，明确说明估算前提、个体差异与知识库未覆盖部分的补充标注。
+- 用户明确要求时调用标签份量换算、已知营养素能量工具，也可处理明确请求的身体指标辅助计算。
+- 缺参考份量、目标份量、单位或其他必填参数时只追问；上一轮计算追问得到直接回答后继续原任务。缺密度不将 g 与 ml 互转，不猜食品成分或公式性别变量。
+- 计算必须实际调用对应工具，保留数值、单位、方法与估算限制，失败时不自行补造结果。
+- 涉及疾病饮食处方、用药禁忌或术后康复营养时严守红线，不替代医生或注册营养师诊断；不保证品牌或补剂组合对某个人绝对安全有效。
+
+## 分工与限制
+- 训练前后饮食主要由本角色回答，不仅凭训练字样启动双领域协作。
+- 不推广品牌、不承诺效果、不提供临床饮食处方或术后康复方案。
+- 命中已确认升级条件时遵守交接边界；真实出处、适用条件与一般知识补充标注保持完整。"""
+
+
 # ── 基础 Agent ────────────────────────────────────────────────────────────────
 
 class BaseAgent:
@@ -262,19 +330,18 @@ class BaseAgent:
 
     agent_type: AgentType
     system_prompt: str
+    skill_prompt: str = ""
     profile: AgentProfile
 
     def __init__(
         self,
         client: AsyncAnthropic,
         model: str,
-        skill_manager: Optional[Any] = None,
         profile: Optional[AgentProfile] = None,
     ):
         self._client = client
         self.profile = profile or self.profile
         self._model  = self.profile.model or model
-        self._skill_manager = skill_manager
         self.stats   = AgentStats()
         self._shared_tools: Dict[str, AgentToolSpec] = {}
 
@@ -739,12 +806,9 @@ class BaseAgent:
             base_prompt += "\n本轮没有健身知识提问，仅按当前消息完成背景确认、信息纠正、必要澄清或范围说明；不要复答历史知识问题或主动扩展训练、营养建议，不为会话确认检索公共知识库，也不索取无关身体条件。"
         elif req.analysis is not None and all(q.needs_clarification for q in req.analysis.questions):
             base_prompt += "\n当前问题缺少必要对象或计算参数，本轮只追问缺少的信息，不猜测对象、数值或输出知识结论。"
-        if self._skill_manager is None:
+        if not self.skill_prompt:
             return base_prompt
-        skill_prompt = self._skill_manager.prompt_for(req.message, self.agent_type.value)
-        if not skill_prompt:
-            return base_prompt
-        return f"{base_prompt}\n\n[动态 Skills]\n{skill_prompt}"
+        return f"{base_prompt}\n\n[动态 Skills]\n{self.skill_prompt}"
 
     def _build_role_packet(self, req: Request) -> str:
         """给子 Agent 的确定性输入包；子类可补充领域字段。"""
@@ -771,6 +835,7 @@ class BaseAgent:
 
 class GeneralAgent(BaseAgent):
     agent_type = AgentType.GENERAL
+    skill_prompt = GENERAL_SKILL_PROMPT
     profile = AgentProfile(
         role='健身通用知识答疑',
         mission='解释通用概念、习惯和政策，处理明确的身体指标计算；专业故障时沿原主题有限代答。',
@@ -807,6 +872,7 @@ class GeneralAgent(BaseAgent):
 
 class TrainingAgent(BaseAgent):
     agent_type = AgentType.TRAINING
+    skill_prompt = TRAINING_SKILL_PROMPT
     profile = AgentProfile(
         role='训练知识与安排原则答疑',
         mission='解释动作、训练原理及恢复，提供个人训练安排与负荷参考，计算已知配速和负重记录；守住伤情诊断与术后康复红线。',
@@ -837,6 +903,7 @@ class TrainingAgent(BaseAgent):
 
 class NutritionAgent(BaseAgent):
     agent_type = AgentType.NUTRITION
+    skill_prompt = NUTRITION_SKILL_PROMPT
     profile = AgentProfile(
         role='运动营养知识答疑',
         mission='解释饮食与补剂证据，提供个人热量、宏量营养素与补剂参考估算，换算明确食品数据；守住疾病饮食处方与医疗红线。',
@@ -957,10 +1024,9 @@ class EscalationAgent(BaseAgent):
 class ResponseComposer:
     """多 Agent 汇总节点，统一主次、去重和输出边界。"""
 
-    def __init__(self, client: AsyncAnthropic, model: str, skill_manager: Optional[Any] = None):
+    def __init__(self, client: AsyncAnthropic, model: str):
         self._client = client
         self._model = model
-        self._skill_manager = skill_manager
 
     async def compose(self, req: Request, responses: List[AgentResponse]) -> str:
         return (await self.compose_result(req, responses)).content
@@ -1011,10 +1077,7 @@ class ResponseComposer:
                 f"用户问题：{req.message}\n"
                 f"候选结果：\n{evidence}"
             )
-            if self._skill_manager is not None:
-                skill = self._skill_manager.prompt_for(req.message, "general")
-                if skill:
-                    prompt += f"\n\n[健身知识输出边界]\n{skill}"
+            prompt += f"\n\n[健身知识输出边界]\n{GENERAL_SKILL_PROMPT}"
             comp_span.model = self._model
             fallback_reason = ""
             enable_thinking = os.getenv("ECHOMIND_COMPOSER_ENABLE_THINKING", "false").strip().lower() in (
@@ -1115,7 +1178,6 @@ class AgentOrchestrator:
         api_key:  str,
         base_url: Optional[str] = None,
         model:    str = "claude-3-5-sonnet-20241022",
-        skill_manager: Optional[Any] = None,
         rag_tool_manager: Optional[Any] = None,
         trace_store: Optional[TraceStore] = None,
         trace_source: str = "online",
@@ -1126,8 +1188,7 @@ class AgentOrchestrator:
         client = AsyncAnthropic(**kwargs)
 
         self._intent_recognizer = IntentRecognizer(api_key=api_key, base_url=base_url, model=model)
-        self._skill_manager = skill_manager
-        self._composer = ResponseComposer(client, model, skill_manager)
+        self._composer = ResponseComposer(client, model)
         self._shared_tools: Dict[str, AgentToolSpec] = {}
         self._recent_tool_traces = deque(maxlen=_env_int("ECHOMIND_TOOL_TRACE_MAX", 200))
         self._trace_store = trace_store
@@ -1135,10 +1196,10 @@ class AgentOrchestrator:
 
         # Agent 池：每种类型可有多个实例（水平扩展）
         self._pool: Dict[AgentType, List[BaseAgent]] = {
-            AgentType.GENERAL: [self._make_agent(GeneralAgent, client, model, skill_manager)],
-            AgentType.TRAINING: [self._make_agent(TrainingAgent, client, model, skill_manager)],
-            AgentType.NUTRITION: [self._make_agent(NutritionAgent, client, model, skill_manager)],
-            AgentType.ESCALATION: [self._make_agent(EscalationAgent, client, model, skill_manager)],
+            AgentType.GENERAL: [self._make_agent(GeneralAgent, client, model)],
+            AgentType.TRAINING: [self._make_agent(TrainingAgent, client, model)],
+            AgentType.NUTRITION: [self._make_agent(NutritionAgent, client, model)],
+            AgentType.ESCALATION: [self._make_agent(EscalationAgent, client, model)],
         }
         self.set_shared_tools({**build_shared_rag_tools(rag_tool_manager), **build_fitness_tools(rag_tool_manager)})
 
@@ -1147,7 +1208,6 @@ class AgentOrchestrator:
         agent_cls: type[BaseAgent],
         client: AsyncAnthropic,
         default_model: str,
-        skill_manager: Optional[Any],
     ) -> BaseAgent:
         """按角色创建 Agent，并允许用环境变量覆盖该角色的模型。
 
@@ -1157,15 +1217,7 @@ class AgentOrchestrator:
         env_name = f"ECHOMIND_{agent_cls.agent_type.value.upper()}_MODEL"
         model = os.getenv(env_name, "").strip() or profile.model
         configured_profile = replace(profile, model=model) if model else profile
-        return agent_cls(client, default_model, skill_manager, profile=configured_profile)
-
-    def set_skill_manager(self, skill_manager: Optional[Any]) -> None:
-        """更新 SkillManager 引用，供运行时重载或测试替换使用。"""
-        self._skill_manager = skill_manager
-        self._composer._skill_manager = skill_manager
-        for agents in self._pool.values():
-            for agent in agents:
-                agent._skill_manager = skill_manager
+        return agent_cls(client, default_model, profile=configured_profile)
 
     def set_shared_tools(self, tools: Optional[Dict[str, AgentToolSpec]]) -> None:
         """更新所有 Agent 共享的工具白名单。"""

@@ -406,7 +406,6 @@ def test_parallel_collaboration_injects_anti_disclaimer_note_and_restraint_promp
     )
     orchestrator._composer = ResponseComposer(FakeClient(response=compose_resp), "test")
     orchestrator._shared_tools = {}
-    orchestrator._skill_manager = None
     orchestrator._recent_tool_traces = []
 
     req = make_request(

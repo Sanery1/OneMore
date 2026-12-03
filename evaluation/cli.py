@@ -315,7 +315,6 @@ async def _run_e2e_eval(args: argparse.Namespace) -> int:
     from agents.agent_orchestrator import AgentOrchestrator, build_shared_rag_tools
     from agents.tools import build_fitness_tools
     from core.intent_recognizer import IntentRecognizer
-    from core.skill_loader import SkillManager
     from evaluation.evaluator import DEFAULT_DIALOG_CASES, DEFAULT_INTENT_CASES, EndToEndEvaluator, IntentTestCase
     from evaluation.judge_calibration import export_blind_annotation_pack
     from evaluation.judge_v2 import load_judge_pool_from_env
@@ -403,20 +402,12 @@ async def _run_e2e_eval(args: argparse.Namespace) -> int:
         supports_rerank=True,
         fallback=_knowledge_fallback,
     ))
-    root_dir = pathlib.Path(__file__).resolve().parent.parent
-    skills_dir = os.getenv("ECHOMIND_SKILLS_DIR", str(root_dir / "skills"))
-    skill_mgr = SkillManager(
-        root_dir=skills_dir,
-        max_prompt_chars=int(os.getenv("ECHOMIND_SKILLS_MAX_PROMPT_CHARS", "5000")),
-    )
-    skill_mgr.load()
     recognizer = IntentRecognizer(api_key=api_key, base_url=base_url, model=tested_model)
     trace_store = TraceStore(path=args.traces_out) if args.traces_out else None
     orchestrator = AgentOrchestrator(
         api_key=api_key,
         base_url=base_url,
         model=tested_model,
-        skill_manager=skill_mgr,
         trace_store=trace_store,
         trace_source="eval",
     )

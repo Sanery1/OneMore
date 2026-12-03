@@ -15,7 +15,6 @@ from agents.agent_orchestrator import (
 from agents.tools import build_shared_rag_tools
 from core.conversation_state import merge_state
 from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel
-from core.skill_loader import SkillManager
 from tooling.knowledge_base import KnowledgeBase
 from tooling.tool_manager import MCPToolManager, Tool, ToolResult
 
@@ -392,9 +391,14 @@ def test_topic_filter_and_approved_corpus_are_loadable_without_services():
     assert len(api.BatchDocInput.model_validate(raw_corpus).documents) == 27
     cases = json.loads((root / "data/eval/suites/e2e_fitness_v1.json").read_text(encoding="utf-8"))
     assert len(api.EvalRunInput.model_validate(cases).dialog_cases) == 57
-    skills = SkillManager(str(root / "skills"))
-    assert len(skills.load()) == 3 and not skills.errors
-    assert {tuple(s.agents) for s in skills.skills} == {("general",), ("training",), ("nutrition",)}
+    for rel, cls in (
+        ("skills/general_knowledge/SKILL.md", GeneralAgent),
+        ("skills/training_guidance/SKILL.md", TrainingAgent),
+        ("skills/sports_nutrition/SKILL.md", NutritionAgent),
+    ):
+        raw = (root / rel).read_text(encoding="utf-8")
+        body = raw.split("---", 2)[2].strip().split("\n", 1)[1].strip()
+        assert body in cls.skill_prompt
 
 
 def test_topic_only_document_update_keeps_identity_and_replaces_metadata():
