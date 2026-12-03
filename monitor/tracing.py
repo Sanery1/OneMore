@@ -617,7 +617,7 @@ class TraceStore:
     """
     Trace 统一存储器。
 
-    - 内存保留近期记录（支持在线 `/trace/full`、`/dashboard` 瞬时查询）
+    - 内存保留近期记录（支持在线 `/trace/full` 瞬时查询）
     - 磁盘按单行 JSONL 追加写入（仅当 persist=True 或显式提供 path 时落盘）
     - 使用 threading.Lock 保障多线程与多协程高并发写盘绝不交错损坏
     - 提供 append_async / get_async / recent_async 避免阻塞 FastAPI 异步事件循环

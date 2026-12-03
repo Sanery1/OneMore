@@ -34,7 +34,6 @@ from evaluation.longdoc import (
     generate_longdoc_suite_draft,
     load_long_documents_from_dir,
 )
-from evaluation.rag_dashboard import export_rag_dashboard_html
 from evaluation.rag_evaluator import (
     RAGEvaluator,
     augment_rag_report_with_rerankers,
@@ -128,10 +127,8 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
             for rr in rerankers:
                 await rr.aclose()
         out_json = save_rag_report(report, args.output)
-        out_html = export_rag_dashboard_html(report, args.html)
         _print_report_summary(report)
         print(f"报告 JSON: {out_json.resolve()}")
-        print(f"白皮书 HTML: {out_html.resolve()}")
         return 0
 
     # 离线 Trace 回放模式
@@ -144,10 +141,8 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
             top_k=args.top_k,
         )
         out_json = save_rag_report(report, args.output)
-        out_html = export_rag_dashboard_html(report, args.html)
         _print_report_summary(report)
         print(f"报告 JSON: {out_json.resolve()}")
-        print(f"白皮书 HTML: {out_html.resolve()}")
         return 0
 
     # 选择知识库（短卡片默认库 vs 隔离长文档库）
@@ -242,10 +237,8 @@ async def _run_rag_eval(args: argparse.Namespace) -> int:
                 pass
 
     out_json = save_rag_report(report, args.output)
-    out_html = export_rag_dashboard_html(report, args.html)
     _print_report_summary(report)
     print(f"报告 JSON: {out_json.resolve()}")
-    print(f"白皮书 HTML: {out_html.resolve()}")
     return 0
 
 
@@ -323,7 +316,6 @@ async def _run_e2e_eval(args: argparse.Namespace) -> int:
     from agents.tools import build_fitness_tools
     from core.intent_recognizer import IntentRecognizer
     from core.skill_loader import SkillManager
-    from evaluation.eval_dashboard import export_eval_dashboard_html
     from evaluation.evaluator import DEFAULT_DIALOG_CASES, DEFAULT_INTENT_CASES, EndToEndEvaluator, IntentTestCase
     from evaluation.judge_calibration import export_blind_annotation_pack
     from evaluation.judge_v2 import load_judge_pool_from_env
@@ -459,14 +451,8 @@ async def _run_e2e_eval(args: argparse.Namespace) -> int:
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(report_dict, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    cal_data = None
-    if args.calibration and pathlib.Path(args.calibration).exists():
-        cal_data = json.loads(pathlib.Path(args.calibration).read_text(encoding="utf-8"))
-    out_html = export_eval_dashboard_html(report_dict, args.html, calibration=cal_data)
-
     _print_e2e_summary(report_dict)
     print(f"报告 JSON: {out_json.resolve()}")
-    print(f"白皮书 HTML: {out_html.resolve()}")
 
     if args.export_blind:
         blind_json = pathlib.Path(args.export_blind)
@@ -502,7 +488,6 @@ def _run_calibrate_export(args: argparse.Namespace) -> int:
 
 
 def _run_calibrate_score(args: argparse.Namespace) -> int:
-    from evaluation.eval_dashboard import export_eval_dashboard_html
     from evaluation.judge_calibration import compute_calibration_report
 
     report_path = pathlib.Path(args.report)
@@ -536,10 +521,6 @@ def _run_calibrate_score(args: argparse.Namespace) -> int:
     )
     print("=" * 78)
     print(f"校准报告 JSON: {out_path.resolve()}")
-
-    if args.html:
-        html_p = export_eval_dashboard_html(report_dict, args.html, calibration=cal)
-        print(f"已更新白皮书大屏（含人机校准图）: {html_p.resolve()}")
     return 0
 
 
@@ -672,7 +653,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rag.add_argument("--traces-in", default="", help="配合 --augment-report 使用的输入 traces.jsonl 路径")
     p_rag.add_argument("--traces-out", default="data/traces/rag_eval_traces.jsonl", help="本次评测 Trace 落盘路径")
     p_rag.add_argument("--output", default="data/eval/rag_reports/latest.json", help="输出 JSON 报告路径")
-    p_rag.add_argument("--html", default="data/eval/rag_reports/rag_dashboard.html", help="输出离线白皮书 HTML 路径")
 
     # longdoc-ingest 子命令
     p_ld = sub.add_parser("longdoc-ingest", help="将 20 万字训练长文档导入独立隔离 Chroma 集合并生成测试集草稿")
@@ -699,7 +679,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_ab.add_argument("--skip-llm-rerank", action="store_true", help="跳过 LLM[:200]/LLM[:800] 重排对照以节省额度")
     p_ab.add_argument("--include-sota-rerank", action="store_true", help="加入 SOTA 精排决赛组（双路术语增强 BGE / 百度千帆 Qwen3-Reranker-8B / 置信度门控级联）")
     p_ab.add_argument("--output", default="data/eval/ablation_reports/latest.json", help="输出消融报告 JSON 路径")
-    p_ab.add_argument("--html", default="data/eval/ablation_reports/ablation_dashboard.html", help="输出白皮书 HTML 路径")
 
     # e2e 子命令（Step 3 Judge v2 + 陪审团容灾）
     p_e2e = sub.add_parser("e2e", help="运行端到端 Judge v2 评测（支持多模型陪审团与 4 层容灾）")
@@ -712,8 +691,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_e2e.add_argument("--baseline", default="data/eval/baseline.json", help="主基线文件路径")
     p_e2e.add_argument("--baselines-dir", default="data/eval/baselines", help="按 suite_id 分存多基线目录")
     p_e2e.add_argument("--output", default="data/eval/e2e_reports/latest.json", help="输出端到端 JSON 报告路径")
-    p_e2e.add_argument("--html", default="data/eval/e2e_reports/eval_dashboard.html", help="输出白皮书大屏 HTML 路径")
-    p_e2e.add_argument("--calibration", default="data/eval/calibration/latest_calibration.json", help="可选：叠加已有校准报告到大屏")
     p_e2e.add_argument("--export-blind", default="", help="评测完成后顺便导出盲标包 JSON（同步生成同路径 .html 盲标工具）")
     p_e2e.add_argument("--blind-samples", type=int, default=30, help="盲标抽样题数（默认 30）")
 
@@ -732,7 +709,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_cs.add_argument("--agreement-target", type=float, default=0.85, help="人机一致率达标线（默认 0.85）")
     p_cs.add_argument("--kappa-target", type=float, default=0.75, help="Cohen's Kappa 达标线（默认 0.75）")
     p_cs.add_argument("--output", default="data/eval/calibration/latest_calibration.json", help="输出校准结果 JSON 路径")
-    p_cs.add_argument("--html", default="data/eval/e2e_reports/eval_dashboard.html", help="同步重新生成含校准结果的白皮书大屏")
 
     # calibrate-anchors 子命令（负样本锚点压测）
     p_ca = sub.add_parser("calibrate-anchors", help="用 Judge v3.0 陪审团压测 14 例负样本锚点，检验抓坏答案与防安全误放行能力")
@@ -744,7 +720,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def _run_ablate(args: argparse.Namespace) -> int:
-    from evaluation.ablation_dashboard import export_ablation_dashboard_html
     from evaluation.step4_experiments import run_full_step4_ablation, save_ablation_report
 
     datasets = [x.strip() for x in (args.datasets or "short_lite,longdoc_hard").split(",") if x.strip()]
@@ -763,7 +738,6 @@ async def _run_ablate(args: argparse.Namespace) -> int:
         progress_cb=lambda msg: print(msg, flush=True),
     )
     out_json = save_ablation_report(report, args.output)
-    out_html = export_ablation_dashboard_html(report, args.html)
     print("\n" + "=" * 78)
     print(f"Step 4 Before vs After 消融实验完成 | 总耗时: {report['elapsed_s']}s")
     for ds_key in report["dataset_order"]:
@@ -775,7 +749,6 @@ async def _run_ablate(args: argparse.Namespace) -> int:
             f"NDCG@{ds['top_k']} {e2e['ndcg_at_k']*100:+.1f}% | P95 {e2e['latency_p95_delta_ms']:+.0f}ms"
         )
     print(f"消融报告 JSON: {out_json.resolve()}")
-    print(f"白皮书 HTML:   {out_html.resolve()}")
     print("=" * 78 + "\n")
     return 0
 

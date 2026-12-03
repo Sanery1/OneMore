@@ -29,10 +29,6 @@ from core.embeddings import (
     EmbeddingProvider,
     collection_name_for_embedding,
 )
-from evaluation.ablation_dashboard import (
-    export_ablation_dashboard_html,
-    render_ablation_dashboard_html,
-)
 from evaluation.rerankers import (
     CascadeReranker,
     DedicatedReranker,
@@ -387,9 +383,9 @@ async def test_tool_manager_level1_exception_falls_back_to_level2_dedicated(monk
     assert seen["bge_query"] == "后面背骨像小翅膀翘起来"
 
 
-# ── 4. Step 4 救回错题对比与第 4 期白皮书大屏渲染 ─────────────────────────────
+# ── 4. Step 4 救回错题对比 ────────────────────────────────────────────────────
 
-def test_saved_cases_and_ablation_dashboard_html(tmp_path: pathlib.Path):
+def test_saved_cases_computation():
     cases = [
         RAGCase(case_id="C1", query="DOMS 是什么", expected_doc_ids=["d1"], expected_titles=["延迟性酸痛"]),
     ]
@@ -414,57 +410,6 @@ def test_saved_cases_and_ablation_dashboard_html(tmp_path: pathlib.Path):
     )
     assert len(saved) == 1
     assert saved[0]["case_id"] == "C1"
-
-    report = {
-        "schema_version": "step4_ablation_v1",
-        "generated_at": "2026-12-01T00:00:00Z",
-        "elapsed_s": 1.2,
-        "dataset_order": ["short"],
-        "datasets": {
-            "short": {
-                "dataset": "short",
-                "suite_name": "rag_retrieval_v1",
-                "total_cases": 1,
-                "positive_cases": 1,
-                "negative_cases": 0,
-                "top_k": 5,
-                "elapsed_s": 1.2,
-                "strategies": [
-                    {
-                        "key": "A_baseline",
-                        "code": "A",
-                        "name": "基线 A",
-                        "group": "baseline",
-                        "description": "</script><script>alert(1)</script>",
-                        "metrics": {"hit_at_1": 0.3, "hit_at_3": 0.5, "hit_at_5": 0.7, "recall_all": 0.7, "mrr": 0.4, "ndcg_at_k": 0.45, "latency_p95_ms": 900, "total_cost_usd": 0.02},
-                    },
-                    {
-                        "key": "E_bge_rerank",
-                        "code": "E★",
-                        "name": "终版 BGE-Rerank",
-                        "group": "rerank",
-                        "description": "优化闭环",
-                        "metrics": {"hit_at_1": 0.9, "hit_at_3": 0.95, "hit_at_5": 0.95, "recall_all": 0.95, "mrr": 0.92, "ndcg_at_k": 0.93, "latency_p95_ms": 420, "total_cost_usd": 0.0},
-                    },
-                ],
-                "attribution": {
-                    "best_chunking_strategy": "heading_aware",
-                    "embedding_gain_vs_minilm": {"hit_at_1": 0.2, "hit_at_3": 0.2, "ndcg_at_k": 0.2},
-                    "chunking_gain_vs_baseline500": {"hit_at_1": 0.1, "hit_at_3": 0.1, "ndcg_at_k": 0.1},
-                    "rewrite_gain_vs_legacy": {"recall_all": 0.1, "hit_at_5": 0.1, "mrr": 0.1},
-                    "end_to_end_gain_before_vs_after": {"hit_at_1": 0.6, "hit_at_3": 0.45, "ndcg_at_k": 0.48, "latency_p95_delta_ms": -480},
-                },
-                "saved_cases": {"overall_before_vs_after": saved},
-            }
-        },
-    }
-    html_out = tmp_path / "ablation.html"
-    export_ablation_dashboard_html(report, html_out)
-    text = html_out.read_text(encoding="utf-8")
-    assert "__INITIAL_REPORT__" not in text
-    assert "<\\/script>" in text
-    assert "EchoMind" in text
-    assert "EchoMind" in render_ablation_dashboard_html(None, mode="online")
 
 
 @pytest.mark.asyncio

@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from evaluation.dashboard import export_dashboard_html, export_from_jsonl, render_dashboard_html
 from monitor.tracing import (
     RequestTrace,
     TraceStore,
@@ -652,55 +651,10 @@ async def test_rerank_fixes_200_char_truncation_while_tracing_full_docs():
     assert tail_marker + "_1" in hydrate_doc(rr_span["attributes"]["after_docs"][0], rec["documents"])["content"]
 
 
-# ── 10. 静态模板 HTML 渲染、防注入、无 span_tree 死冗余与 FastAPI 分账 ──────────
-
-def test_dashboard_template_render_offline_export_and_no_span_tree_bloat(tmp_path):
-    jsonl_path = tmp_path / "dash.jsonl"
-    store = TraceStore(path=jsonl_path)
-
-    tr = RequestTrace(
-        request_id="req-html-1",
-        user_id="u-html",
-        conv_id="c-html",
-        query="测试 </script><script>alert(1)</script> 和 __SCRIPTS__ 占位符安全",
-    )
-    with trace_context(tr):
-        with start_span("retrieval:knowledge_search", kind="retrieval", query=tr.query, sub_queries=[tr.query, "改写查询"]) as sp:
-            docs = tr.intern_docs([{"title": "标题1", "content": "候选全文1"}])
-            sp.update_attributes({
-                "candidates_before_rerank": docs,
-                "final_results": docs,
-                "reranked": True,
-                "candidate_count": 1,
-                "result_count": 1,
-            })
-    tr.response = "完整原始回复"
-    tr.finalize()
-    store.append(tr)
-
-    # 即使传入带 span_tree 的字典，渲染结果也会剥离死冗余
-    html = render_dashboard_html([attach_span_tree(tr.to_dict())], mode="offline")
-    assert "<!DOCTYPE html>" in html
-    assert "INITIAL_TRACES" in html
-    assert '"span_tree"' not in html
-    assert "</script><script>alert(1)</script>" not in html
-    assert "<\\/script>" in html
-    assert "__SCRIPTS__" in html  # 用户文本中的占位符原样保留，未被二次替换
-
-    out_html = tmp_path / "exported.html"
-    exported = export_from_jsonl(jsonl_path, out_html)
-    assert exported.exists()
-    content = exported.read_text(encoding="utf-8")
-    assert "req-html-1" in content
-    assert "候选全文1" in content
-
-    out_direct = tmp_path / "direct.html"
-    export_dashboard_html([tr], out_direct)
-    assert out_direct.exists()
-
+# ── 10. FastAPI Trace 查询与线上/评测分账 ──────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_api_trace_full_dashboard_and_online_eval_isolation(tmp_path, monkeypatch):
+async def test_api_trace_full_and_online_eval_isolation(tmp_path, monkeypatch):
     import httpx
     import api.main as api
 
@@ -711,7 +665,6 @@ async def test_api_trace_full_dashboard_and_online_eval_isolation(tmp_path, monk
     monkeypatch.setattr(api, "_orchestrator", None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
         assert (await http.get("/trace/full")).status_code == 503
-        assert (await http.get("/dashboard")).status_code == 503
 
     online_store = TraceStore(path=tmp_path / "online_traces.jsonl")
     eval_store = TraceStore(path=tmp_path / "eval_traces.jsonl")
@@ -766,14 +719,6 @@ async def test_api_trace_full_dashboard_and_online_eval_isolation(tmp_path, monk
         r_all = await http.get("/trace/full?source=all")
         assert r_all.status_code == 200
         assert {item["request_id"] for item in r_all.json()["items"]} == {"req-online-1", "req-eval-1"}
-
-        # /dashboard 支持 source=eval
-        r_dash = await http.get("/dashboard?source=eval")
-        assert r_dash.status_code == 200
-        assert "text/html" in r_dash.headers["content-type"]
-        assert "req-eval-1" in r_dash.text
-        assert "req-online-1" not in r_dash.text
-        assert '"span_tree"' not in r_dash.text
 
 
 @pytest.mark.asyncio
@@ -902,7 +847,7 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_chat_v2_records_full_nested_trace_and_renders_dashboard(tmp_path, monkeypatch):
+async def test_chat_v2_records_full_nested_trace(tmp_path, monkeypatch):
     import fakeredis.aioredis
     import httpx
     import api.main as api
@@ -1056,7 +1001,7 @@ async def test_chat_v2_records_full_nested_trace_and_renders_dashboard(tmp_path,
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
-            # Turn 1: 走 _chat_v2 + 本地工具计算，验证完整嵌套 Trace 与 Dashboard 渲染
+            # Turn 1: 走 _chat_v2 + 本地工具计算，验证完整嵌套 Trace
             r1 = await http.post(
                 "/chat",
                 json={
@@ -1107,14 +1052,6 @@ async def test_chat_v2_records_full_nested_trace_and_renders_dashboard(tmp_path,
             assert r_tool.status_code == 200
             assert r_tool.json()["found"] is True
             assert r_tool.json()["trace"]["memory"]["degraded"] is False
-
-            # Dashboard 渲染包含该 request_id 与 memory_v2 阶段
-            r_dash = await http.get(f"/dashboard?request_id={rid1}")
-            assert r_dash.status_code == 200
-            assert "text/html" in r_dash.headers["content-type"]
-            assert rid1 in r_dash.text
-            assert "memory_v2:prepare" in r_dash.text
-            assert "memory_v2:commit" in r_dash.text
 
             # Turn 2: 验证多轮上下文递增及 safety_flag_count 记录
             r2 = await http.post(
@@ -1258,15 +1195,10 @@ async def test_chat_v2_degraded_conservative_trace_matches_response_request_id(t
             route_sp = next(s for s in trace["spans"] if s["name"] == "memory_v2:route")
             assert route_sp["attributes"]["degraded"] is True
 
-            # 工具/记忆诊断接口与 Dashboard 均按该 request_id 可查
+            # 工具/记忆诊断接口按该 request_id 可查
             r_tool = await http.get(f"/trace/tool/{rid}")
             assert r_tool.status_code == 200
             assert r_tool.json()["found"] is True
             assert r_tool.json()["trace"]["memory"]["degraded"] is True
-
-            r_dash = await http.get(f"/dashboard?request_id={rid}")
-            assert r_dash.status_code == 200
-            assert rid in r_dash.text
-            assert "memory_degraded" in r_dash.text
     finally:
         await svc.close()

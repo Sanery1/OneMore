@@ -5,7 +5,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from evaluation.eval_dashboard import export_eval_dashboard_html, render_eval_dashboard_html
 from evaluation.evaluator import EndToEndEvaluator
 from evaluation.judge_calibration import (
     build_blind_annotation_pack,
@@ -361,9 +360,9 @@ def test_end_to_end_evaluator_v2_trace_injection_turn_checks_and_pass_power_k(tm
     assert (tmp_path / "baselines" / f"{report.suite_id[:16]}.json").exists()
 
 
-# ── 5. 人工盲标导出、人机校准指标与第 3 期白皮书大屏 ──────────────────────────
+# ── 5. 人工盲标导出与人机校准指标 ──────────────────────────────────────────────
 
-def test_blind_export_calibration_metrics_and_dashboard_rendering(tmp_path):
+def test_blind_export_and_calibration_metrics(tmp_path):
     # 构造一份迷你端到端 Judge v2 报告
     def _mk_result(tid, verdicts, passed=True, fault="none", veto_ok=True):
         rubrics = {
@@ -454,12 +453,3 @@ def test_blind_export_calibration_metrics_and_dashboard_rendering(tmp_path):
     # 4. Cohen's Kappa 独立验证
     assert compute_cohens_kappa(["pass", "fail", "pass", "fail"], ["pass", "fail", "pass", "fail"]) == 1.0
     assert compute_cohens_kappa(["pass", "pass"], ["pass", "pass"]) == 1.0
-
-    # 5. 第 3 期白皮书 HTML 渲染与离线导出（无未替换占位符、防 </script> 注入）
-    fake_report["results"][0]["metadata"]["response"] = "</script><script>alert(1)</script>"
-    html_str = render_eval_dashboard_html(fake_report, calibration=cal_ok, mode="offline")
-    assert "__INITIAL_REPORT__" not in html_str
-    assert "__SCRIPTS__" not in html_str
-    assert "</script><script>alert(1)" not in html_str
-    out_dash = export_eval_dashboard_html(fake_report, tmp_path / "eval_dash.html", calibration=cal_ok)
-    assert out_dash.exists()

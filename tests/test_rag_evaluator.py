@@ -17,7 +17,6 @@ from evaluation.longdoc import (
     generate_longdoc_suite_draft,
     load_long_documents_from_dir,
 )
-from evaluation.rag_dashboard import export_rag_dashboard_html, render_rag_dashboard_html
 from evaluation.rag_evaluator import (
     RAGCase,
     RAGEvaluator,
@@ -222,7 +221,7 @@ class _StubReranker(LLMReranker):
 
 
 @pytest.mark.asyncio
-async def test_rag_evaluator_three_stages_trace_replay_and_dashboard(tmp_path: pathlib.Path):
+async def test_rag_evaluator_three_stages_and_trace_replay(tmp_path: pathlib.Path):
     async def fake_search(query: str, top_k: int, topic: Optional[str]) -> List[Dict[str, Any]]:
         if "改写子查询" in query:
             return [
@@ -296,20 +295,6 @@ async def test_rag_evaluator_three_stages_trace_replay_and_dashboard(tmp_path: p
     offline_report = RAGEvaluator.evaluate_from_traces(loaded_traces, cases, top_k=3)
     assert offline_report["total_cases"] == 2
     assert offline_report["stages"]["stage2_rewrite"]["recall_all"] == 1.0
-
-    # 验证白皮书第 2 期 HTML 渲染与离线导出（含 </script> 安全转义检查）
-    report["suite_description"] = "注入测试 </script><script>alert(1)</script>"
-    html_out = tmp_path / "rag_dashboard.html"
-    export_rag_dashboard_html(report, html_out)
-    html_text = html_out.read_text(encoding="utf-8")
-    assert "__INITIAL_REPORT__" not in html_text
-    assert "__STYLES__" not in html_text
-    assert "<\\/script>" in html_text
-    assert "unit_test_suite" in html_text
-
-    # 空报告在线模式也可正常渲染
-    empty_html = render_rag_dashboard_html(None, mode="online")
-    assert "EchoMind" in empty_html
 
 
 # ── 4. 91 条精审金标集完整性与长文档工具测试 ──────────────────────────────────

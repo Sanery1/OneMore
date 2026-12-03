@@ -23,7 +23,6 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form, Query, Request as HTTPRequest
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
@@ -965,26 +964,6 @@ async def get_full_traces(
     return {"source": source, "count": len(out_items), "items": out_items}
 
 
-@app.get("/dashboard", response_class=HTMLResponse, tags=["Observability"])
-async def observability_dashboard(
-    request_id: Optional[str] = Query(default=None),
-    limit: int = Query(default=20, ge=1, le=100),
-    source: Literal["online", "eval", "all"] = Query(default="online"),
-):
-    """在线白皮书风 Trace 瀑布流可视化观测大屏（支持线上 / 评测切换）。"""
-    from evaluation.dashboard import render_dashboard_html
-
-    _, traces = await _query_observability_traces(source, request_id=request_id, limit=limit)
-    html = render_dashboard_html(
-        traces,
-        title="EchoMind · 可观测性 Trace 瀑布流大屏",
-        mode="online",
-        api_endpoint="/trace/full",
-        source=source,
-    )
-    return HTMLResponse(content=html)
-
-
 def _load_latest_rag_report(report_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
     path = pathlib.Path(report_path or os.getenv("EVAL_RAG_REPORT_PATH", "./data/eval/rag_reports/latest.json"))
     if not path.exists():
@@ -998,24 +977,9 @@ def _load_latest_rag_report(report_path: Optional[str] = None) -> Optional[Dict[
 
 @app.get("/eval/rag/latest", tags=["Observability"])
 async def get_latest_rag_eval_report():
-    """读取最新一份独立 RAG 三阶段评测报告 JSON（供 /dashboard/rag 实时刷新）。"""
+    """读取最新一份独立 RAG 三阶段评测报告 JSON。"""
     report = _load_latest_rag_report()
     return {"available": report is not None, "report": report}
-
-
-@app.get("/dashboard/rag", response_class=HTMLResponse, tags=["Observability"])
-async def rag_evaluation_dashboard():
-    """在线白皮书风 RAG 三阶段评测与 Stage 3 三方重排选型大屏（Step 2 第 2 期）。"""
-    from evaluation.rag_dashboard import render_rag_dashboard_html
-
-    report = _load_latest_rag_report()
-    html = render_rag_dashboard_html(
-        report,
-        title="EchoMind · RAG 三阶段评测与重排选型白皮书",
-        mode="online",
-        api_endpoint="/eval/rag/latest",
-    )
-    return HTMLResponse(content=html)
 
 
 def _load_json_file_optional(path_str: str) -> Optional[Dict[str, Any]]:
@@ -1031,7 +995,7 @@ def _load_json_file_optional(path_str: str) -> Optional[Dict[str, Any]]:
 
 @app.get("/eval/e2e/latest", tags=["Observability"])
 async def get_latest_e2e_eval_report():
-    """读取最新一份端到端 Judge v2 评测报告与人机校准报告 JSON（供 /dashboard/eval 实时刷新）。"""
+    """读取最新一份端到端 Judge v2 评测报告与人机校准报告 JSON。"""
     report = _load_json_file_optional(
         os.getenv("EVAL_E2E_REPORT_PATH", "./data/eval/e2e_reports/latest.json")
     )
@@ -1045,49 +1009,13 @@ async def get_latest_e2e_eval_report():
     }
 
 
-@app.get("/dashboard/eval", response_class=HTMLResponse, tags=["Observability"])
-async def e2e_evaluation_dashboard():
-    """在线白皮书风端到端 Judge v2 评测与人机校准大屏（Step 3 第 3 期）。"""
-    from evaluation.eval_dashboard import render_eval_dashboard_html
-
-    report = _load_json_file_optional(
-        os.getenv("EVAL_E2E_REPORT_PATH", "./data/eval/e2e_reports/latest.json")
-    )
-    calibration = _load_json_file_optional(
-        os.getenv("EVAL_CALIBRATION_REPORT_PATH", "./data/eval/calibration/latest_calibration.json")
-    )
-    html = render_eval_dashboard_html(
-        report,
-        calibration=calibration,
-        mode="online",
-        api_endpoint="/eval/e2e/latest",
-    )
-    return HTMLResponse(content=html)
-
-
 @app.get("/eval/ablation/latest", tags=["Observability"])
 async def get_latest_ablation_report():
-    """读取最新一份 Step 4 Before vs After 消融实验报告 JSON（供 /dashboard/ablation 实时刷新）。"""
+    """读取最新一份 Step 4 Before vs After 消融实验报告 JSON。"""
     report = _load_json_file_optional(
         os.getenv("EVAL_ABLATION_REPORT_PATH", "./data/eval/ablation_reports/latest.json")
     )
     return {"available": report is not None, "report": report}
-
-
-@app.get("/dashboard/ablation", response_class=HTMLResponse, tags=["Observability"])
-async def ablation_evaluation_dashboard():
-    """在线白皮书风 Step 4 RAG 优化 Before vs After 对比报告大屏（第 4 期）。"""
-    from evaluation.ablation_dashboard import render_ablation_dashboard_html
-
-    report = _load_json_file_optional(
-        os.getenv("EVAL_ABLATION_REPORT_PATH", "./data/eval/ablation_reports/latest.json")
-    )
-    html = render_ablation_dashboard_html(
-        report,
-        mode="online",
-        api_endpoint="/eval/ablation/latest",
-    )
-    return HTMLResponse(content=html)
 
 
 @app.get("/metrics")
