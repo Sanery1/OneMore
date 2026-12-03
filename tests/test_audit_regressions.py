@@ -8,8 +8,6 @@ from agents.agent_orchestrator import TrainingAgent, AgentStats, AgentCallResult
 from test_agent_orchestrator import make_request
 from core.intent_recognizer import IntentRecognizer, IntentCategory
 from tooling.tool_manager import MCPToolManager, Tool, CircuitBreaker, CircuitState
-from tooling.mcp_client import StandardMCPClient, MCPServerConfig
-from mcp.types import Tool as RemoteTool, ToolAnnotations
 from test_knowledge_base import make_kb
 from core.access import identity
 
@@ -94,20 +92,6 @@ def test_failed_rag_is_not_successful_evidence_and_fork_is_isolated():
         assert not result.success and 'storage down' in result.error
         assert clone._tools['search'].stats.total == 0
         assert clone._tools['search'].breaker.fail_count == 0
-        await manager._client.close()
-    asyncio.run(run())
-
-
-def test_read_only_rejects_write_and_unspecified_tools():
-    async def run():
-        manager = MCPToolManager('test')
-        config = MCPServerConfig(name='test',transport='stdio',command='unused',agents=['general'],allowed_tools=['write','unknown','read'])
-        client = StandardMCPClient(manager,[config])
-        tools = [RemoteTool(name='write', inputSchema={'type':'object'},annotations=ToolAnnotations(readOnlyHint=False,destructiveHint=False)),
-                 RemoteTool(name='unknown',inputSchema={'type':'object'}),
-                 RemoteTool(name='read',inputSchema={'type':'object'},annotations=ToolAnnotations(readOnlyHint=True,destructiveHint=False))]
-        client._register_catalog(client.connections['test'], tools)
-        assert list(client.agent_tools()) == ['mcp_test_read']
         await manager._client.close()
     asyncio.run(run())
 

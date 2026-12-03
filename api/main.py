@@ -54,7 +54,6 @@ _eval_orchestrator = None
 _eval_tool_manager = None
 _skill_manager = None
 _profile_updater = None
-_mcp_client = None
 from evaluation.jobs import EvaluationJobs
 _eval_jobs = EvaluationJobs()
 
@@ -74,7 +73,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _skill_manager, _profile_updater, _mcp_client
+    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _skill_manager, _profile_updater
 
     from core.access import identity
     identity("")  # 启动时验证生产鉴权配置
@@ -211,14 +210,9 @@ async def lifespan(app: FastAPI):
         supports_rerank=True,
         fallback=knowledge_fallback,
     ))
-    from tooling.mcp_client import StandardMCPClient, load_servers
     from tooling.mcp_server import configure
     configure(kb, _tool_manager)
-    mcp_config = pathlib.Path(os.getenv("MCP_SERVERS_CONFIG", str(pathlib.Path(_ROOT) / "config/mcp_servers.json")))
-    enabled = os.getenv("MCP_EXTERNAL_ENABLED", "true").lower() in {"1", "true", "yes"}
-    _mcp_client = StandardMCPClient(_tool_manager, load_servers(mcp_config) if enabled else [], _refresh_agent_tools)
     _refresh_agent_tools()
-    await _mcp_client.start()
 
     # 性能监控（可选启动 Prometheus）
     prom_port = int(os.getenv("PROMETHEUS_PORT", "0")) or None
@@ -270,7 +264,6 @@ async def lifespan(app: FastAPI):
                 await _evaluator._judge_v2.aclose()
             if _profile_updater is not None:
                 await _profile_updater.close()
-            await _mcp_client.close()
             await _monitor.stop()
             if _memory_v2 is not None:
                 await _memory_v2.close()
@@ -285,8 +278,6 @@ def _refresh_agent_tools():
     if _orchestrator is not None and _tool_manager is not None:
         tools = build_shared_rag_tools(_tool_manager)
         tools.update(build_fitness_tools(_tool_manager))
-        if _mcp_client is not None:
-            tools.update(_mcp_client.agent_tools())
         _orchestrator.set_shared_tools(tools)
     if _eval_orchestrator is not None:
         from dataclasses import replace
@@ -298,8 +289,6 @@ def _refresh_agent_tools():
                 _eval_tool_manager.register(replace(tool))
         eval_tools = build_shared_rag_tools(_eval_tool_manager)
         eval_tools.update(build_fitness_tools(_eval_tool_manager))
-        if _mcp_client is not None:
-            eval_tools.update(_mcp_client.agent_tools(_eval_tool_manager))
         _eval_orchestrator.set_shared_tools({name: spec for name, spec in eval_tools.items() if spec.retry_safe})
 
 
@@ -1268,11 +1257,6 @@ async def _execute_eval(body: Optional[EvalRunInput] = None, progress=None):
     }
 
 
-class MCPCallInput(BaseModel):
-    name: str
-    arguments: Dict[str, Any] = Field(default_factory=dict)
-
-
 @app.get("/integrations/embedding", tags=["Embedding"])
 async def embedding_status():
     if _orchestrator is None:
@@ -1282,26 +1266,6 @@ async def embedding_status():
     if tool is not None and hasattr(tool.handler, "__self__") and hasattr(tool.handler.__self__, "embedding_status"):
         intent_status["rag_knowledge_base"] = tool.handler.__self__.embedding_status()
     return intent_status
-
-
-@app.get("/integrations/mcp", tags=["MCP"])
-async def mcp_status():
-    """查看外部标准 MCP 连接状态和已发现的白名单工具。"""
-    if _mcp_client is None:
-        raise HTTPException(503, "MCP 尚未初始化")
-    return _mcp_client.summary()
-
-
-@app.post("/integrations/mcp/call", tags=["MCP"])
-async def mcp_call(body: MCPCallInput):
-    """调试已配置的外部 MCP 工具，无需先调用 LLM。"""
-    if _mcp_client is None or _tool_manager is None:
-        raise HTTPException(503, "MCP 尚未初始化")
-    if not _mcp_client.owns_tool(body.name):
-        raise HTTPException(404, "MCP 工具未连接或未在配置白名单中")
-    result = await _tool_manager.call(body.name, body.arguments)
-    return {"success": result.success, "data": result.data, "error": result.error,
-            "cached": result.cached, "latency_ms": round(result.latency_ms, 1)}
 
 
 app.mount("/mcp", standard_mcp_app)
@@ -1344,7 +1308,6 @@ async def _cli():
 
     from tooling.tool_manager import MCPToolManager, Tool
     from tooling.knowledge_base import KnowledgeBase
-    from tooling.mcp_client import StandardMCPClient, load_servers
     from agents.tools import build_shared_rag_tools, build_fitness_tools
     manager = MCPToolManager(**cfg)
     kb = KnowledgeBase(chroma_host=os.getenv("CHROMA_HOST", "localhost"),
@@ -1355,18 +1318,9 @@ async def _cli():
                               "query":{"type":"string"}, "top_k":{"type":"integer", "minimum":1,"maximum":20},
                               "topic":{"type":"string","enum":["general","training","nutrition"]}},
                               "required":["query"]}, cache_ttl=300, supports_rerank=True))
-    bridge = None
-    def refresh():
-        tools = build_shared_rag_tools(manager)
-        tools.update(build_fitness_tools(manager))
-        if bridge is not None:
-            tools.update(bridge.agent_tools())
-        orch.set_shared_tools(tools)
-    path = pathlib.Path(os.getenv("MCP_SERVERS_CONFIG", str(pathlib.Path(_ROOT) / "config/mcp_servers.json")))
-    enabled = os.getenv("MCP_EXTERNAL_ENABLED", "true").lower() in {"1", "true", "yes"}
-    bridge = StandardMCPClient(manager, load_servers(path) if enabled else [], refresh)
-    refresh()
-    await bridge.start()
+    tools = build_shared_rag_tools(manager)
+    tools.update(build_fitness_tools(manager))
+    orch.set_shared_tools(tools)
 
     user_id, conv_id = "cli_user", str(uuid.uuid4())
 
@@ -1394,7 +1348,6 @@ async def _cli():
 
             print(f"\nFitQNA [{result.agent_type.value}]: {result.response}\n")
     finally:
-        await bridge.close()
         await manager._client.close()
         await mem.close()
 

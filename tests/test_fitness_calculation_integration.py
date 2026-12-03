@@ -49,7 +49,6 @@ def test_refresh_preserves_local_tools_in_live_and_eval_managers(monkeypatch):
     monkeypatch.setattr(api, "_eval_tool_manager", fork)
     monkeypatch.setattr(api, "_orchestrator", live)
     monkeypatch.setattr(api, "_eval_orchestrator", evaluate)
-    monkeypatch.setattr(api, "_mcp_client", None)
     api._refresh_agent_tools()
     original = manager._tools["calculate_bmi"]
     api._refresh_agent_tools()
@@ -95,7 +94,6 @@ async def test_cli_uses_registered_local_calculators(monkeypatch, capsys):
     import agents.agent_orchestrator as orchestration
     import memory.conversation_memory as memory_module
     import tooling.knowledge_base as knowledge_module
-    import tooling.mcp_client as mcp_module
     orch = AgentOrchestrator(api_key="test")
     orch._intent_recognizer.recognize = AsyncMock(return_value=recognized(analysis()))
     client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=[
@@ -106,18 +104,7 @@ async def test_cli_uses_registered_local_calculators(monkeypatch, capsys):
     memory = SimpleNamespace(get_context=AsyncMock(return_value=context), add_message=AsyncMock(), close=AsyncMock())
     monkeypatch.setattr(memory_module, "MemoryManager", lambda **kwargs: memory)
     monkeypatch.setattr(knowledge_module, "KnowledgeBase", lambda **kwargs: SimpleNamespace(search_handler=AsyncMock()))
-    class Bridge:
-        def __init__(self, manager, configs, on_change):
-            self.on_change = on_change
-        def agent_tools(self):
-            return {}
-        async def start(self):
-            self.on_change()
-        async def close(self):
-            pass
-    monkeypatch.setattr(mcp_module, "StandardMCPClient", Bridge)
     monkeypatch.setattr(api, "_anthropic_cfg", lambda: {"api_key": "test", "model": "test"})
-    monkeypatch.setenv("MCP_EXTERNAL_ENABLED", "false")
     replies = iter(["计算BMI", "quit"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
     await api._cli()
