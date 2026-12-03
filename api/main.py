@@ -48,7 +48,6 @@ _orchestrator = None
 _memory       = None
 _memory_v2    = None
 _tool_manager = None
-_monitor      = None
 _evaluator    = None
 _eval_orchestrator = None
 _eval_tool_manager = None
@@ -72,7 +71,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _monitor, _evaluator, _profile_updater
+    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _evaluator, _profile_updater
 
     from core.access import identity
     identity("")  # 启动时验证生产鉴权配置
@@ -84,7 +83,6 @@ async def lifespan(app: FastAPI):
     from tooling.knowledge_base import KnowledgeBase
     from tooling.tool_manager import MCPToolManager, Tool
     from memory.conversation_memory import MemoryManager
-    from monitor.performance_monitor import PerformanceMonitor
 
     cfg = _anthropic_cfg()
     logger.info(f"模型: {cfg['model']}  base_url: {cfg.get('base_url', '(官方)')}")
@@ -203,17 +201,6 @@ async def lifespan(app: FastAPI):
     configure(kb, _tool_manager)
     _refresh_agent_tools()
 
-    # 性能监控（可选启动 Prometheus）
-    prom_port = int(os.getenv("PROMETHEUS_PORT", "0")) or None
-    _monitor = PerformanceMonitor(
-        orchestrator=_orchestrator,
-        tool_manager=_tool_manager,
-        interval_s=float(os.getenv("MONITOR_INTERVAL", "10")),
-        webhook_url=os.getenv("ALERT_WEBHOOK_URL") or None,
-        prometheus_port=prom_port,
-    )
-    await _monitor.start()
-
     # 评测与线上使用独立路由状态、工具缓存、熔断器和 Trace 落盘文件（eval_traces.jsonl）。
     _eval_tool_manager = _tool_manager.fork()
     _eval_orchestrator = AgentOrchestrator(
@@ -235,7 +222,6 @@ async def lifespan(app: FastAPI):
     )
 
     if _memory_v2 is not None:
-        _memory_v2.set_metrics_hook(_monitor.record_memory_event)
         _memory_v2.start_worker(workers=int(os.getenv("MEMORY_OUTBOX_WORKERS", "2")))
         _profile_updater = None
     else:
@@ -252,7 +238,6 @@ async def lifespan(app: FastAPI):
                 await _evaluator._judge_v2.aclose()
             if _profile_updater is not None:
                 await _profile_updater.close()
-            await _monitor.stop()
             if _memory_v2 is not None:
                 await _memory_v2.close()
             if _memory is not None:
@@ -323,14 +308,10 @@ async def access_control(request: HTTPRequest, call_next):
             return JSONResponse({"detail": "该接口需要管理员权限"}, status_code=403)
     is_chat = request.url.path == "/chat" and request.method == "POST"
     started = time.monotonic()
-    if is_chat and _monitor is not None and "requests_total" in _monitor._prom:
-        _monitor._prom["requests_total"].inc()
     response = await call_next(request)
     if is_chat:
         elapsed = (time.monotonic() - started) * 1000
         response.headers["Server-Timing"] = f"chat;dur={elapsed:.1f}"
-        if _monitor is not None and "chat_latency_ms" in _monitor._prom:
-            _monitor._prom["chat_latency_ms"].labels(status=str(response.status_code)).observe(elapsed)
     return response
 
 
@@ -799,14 +780,6 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
         raise HTTPException(504, "本轮处理超过 50 秒，请使用相同 client_request_id 重试") from ex
     except (ConversationBusyError, LeaseLostError, ConcurrencyConflictError) as ex:
         raise HTTPException(503, str(ex)) from ex
-
-
-@app.get("/monitor")
-async def monitor_summary():
-    """实时监控摘要：Agent 成功率、工具统计、告警、优化建议。"""
-    if _monitor is None:
-        raise HTTPException(503, "服务未就绪")
-    return _monitor.summary()
 
 
 @app.get("/trace/tool/{request_id}", response_model=ToolTraceResponse)

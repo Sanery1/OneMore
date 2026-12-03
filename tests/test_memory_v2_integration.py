@@ -14,7 +14,6 @@ import fakeredis.aioredis
 import httpx
 import pytest
 import pytest_asyncio
-from prometheus_client import CollectorRegistry
 
 try:
     import chromadb
@@ -42,7 +41,6 @@ from memory.service import MemoryService
 from memory.stores.in_memory import InMemoryMemoryStore
 from memory.stores.redis_cache import RedisSessionCacheStore
 from memory.worker import MemoryOutboxWorker
-from monitor.performance_monitor import PerformanceMonitor
 from tooling.tool_manager import MCPToolManager
 
 
@@ -103,18 +101,13 @@ async def v2_app(monkeypatch):
     manager = MCPToolManager(api_key="test")
     orch.set_shared_tools(build_fitness_tools(manager))
 
-    registry = CollectorRegistry()
-    monitor = PerformanceMonitor(orch, manager, registry=registry)
-    svc.set_metrics_hook(monitor.record_memory_event)
-
     monkeypatch.setattr(api, "_memory_v2", svc)
     monkeypatch.setattr(api, "_memory", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_profile_updater", None)
-    monkeypatch.setattr(api, "_monitor", monitor)
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
-        yield svc, store, cache, orch, client, http, registry
+        yield svc, store, cache, orch, client, http, None
     await svc.close()
 
 

@@ -215,11 +215,9 @@ async def test_professional_fallback_keeps_original_topic_and_failure_is_honest(
     orch = AgentOrchestrator.__new__(AgentOrchestrator)
     professional = SimpleNamespace(agent_type=kind, stats=AgentStats(), handle=AsyncMock(
         return_value=AgentResponse(kind, "失败", False)))
-    if unavailable:
-        professional.stats.set_penalty(.8)
     general = SimpleNamespace(agent_type=AgentType.GENERAL, stats=AgentStats(), handle=AsyncMock(
         return_value=AgentResponse(AgentType.GENERAL, "代答也失败", False)))
-    orch._pool = {kind: [professional], AgentType.GENERAL: [general]}
+    orch._pool = {kind: [] if unavailable else [professional], AgentType.GENERAL: [general]}
     result = await orch._execute(req(), kind)
     assert not result.success
     assert professional.handle.await_count == (0 if unavailable else 1)

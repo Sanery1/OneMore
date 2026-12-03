@@ -181,24 +181,3 @@ async def test_invalid_search_budget_does_not_spend_a_model_request():
     result = await manager.search_with_rewrite("search", "政策", top_k=100000)
     assert not result.success
     manager.rewrite_query.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_monitor_shutdown_releases_registry_and_http_server(monkeypatch):
-    from prometheus_client import CollectorRegistry
-    from monitor.performance_monitor import PerformanceMonitor
-    import monitor.performance_monitor as module
-    registry = CollectorRegistry()
-    http_server = Mock()
-    monkeypatch.setattr(module, "start_http_server", Mock(return_value=(http_server, None)))
-    orch = SimpleNamespace(_pool={}, get_stats=lambda: {})
-    tools = SimpleNamespace(get_stats=lambda: {})
-    monitor = PerformanceMonitor(orch, tools, prometheus_port=9091, registry=registry)
-    await monitor.start()
-    await monitor.stop()
-    assert not list(registry.collect())
-    http_server.shutdown.assert_called_once()
-    http_server.server_close.assert_called_once()
-    await monitor.start()
-    assert list(registry.collect())
-    await monitor.stop()

@@ -796,7 +796,6 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
     monkeypatch.setattr(api, "_memory_v2", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_profile_updater", None)
-    monkeypatch.setattr(api, "_monitor", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
@@ -997,7 +996,6 @@ async def test_chat_v2_records_full_nested_trace(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_eval_orchestrator", None)
     monkeypatch.setattr(api, "_profile_updater", None)
-    monkeypatch.setattr(api, "_monitor", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
@@ -1152,7 +1150,6 @@ async def test_chat_v2_degraded_conservative_trace_matches_response_request_id(t
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_eval_orchestrator", None)
     monkeypatch.setattr(api, "_profile_updater", None)
-    monkeypatch.setattr(api, "_monitor", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:

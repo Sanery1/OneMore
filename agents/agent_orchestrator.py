@@ -100,49 +100,10 @@ def _env_int(name: str, default: int) -> int:
 
 @dataclass
 class AgentStats:
-    """Agent 运行时统计，供 Monitor 和路由决策使用。"""
+    """Agent 运行时基础统计。"""
     total:     int   = 0
     success:   int   = 0
     total_ms:  float = 0.0
-    monitor_penalty: float = 0.0
-
-    samples: Any = field(default_factory=lambda: deque(maxlen=50))
-    retry_at: float = 0.0
-    probe_running: bool = False
-    probe_owner: Optional[str] = None
-    observer: Any = field(default=None, repr=False)
-
-    def recent(self):
-        cutoff = time.monotonic() - 300
-        while self.samples and self.samples[0][0] < cutoff:
-            self.samples.popleft()
-        n = len(self.samples)
-        return n, sum(x[1] for x in self.samples) / n if n else 1.0, sum(x[2] for x in self.samples) / n if n else 0.0
-
-    def available(self):
-        if not self.retry_at and self.monitor_penalty:
-            self.set_penalty(self.monitor_penalty)
-        return not self.probe_running and (not self.retry_at or time.monotonic() >= self.retry_at)
-
-    def set_penalty(self, penalty):
-        self.monitor_penalty = penalty
-        threshold = min(max(_env_float("ECHOMIND_MONITOR_FALLBACK_PENALTY", 0.5), 0.01), 0.9)
-        if penalty >= threshold and not self.retry_at:
-            self.retry_at = time.monotonic() + max(1, _env_float("ECHOMIND_MONITOR_COOLDOWN_SECONDS", 60))
-
-    def record(self, success, ms, request_id=None):
-        if self.probe_running and request_id == self.probe_owner:
-            self.probe_running = False
-            self.probe_owner = None
-            if success:
-                self.samples.clear()
-                self.retry_at = 0.0
-                self.monitor_penalty = 0.0
-            else:
-                self.retry_at = time.monotonic() + max(1, _env_float("ECHOMIND_MONITOR_COOLDOWN_SECONDS", 60))
-        self.samples.append((time.monotonic(), success, ms))
-        if self.observer:
-            self.observer(ms)
 
     @property
     def success_rate(self) -> float:
@@ -151,12 +112,6 @@ class AgentStats:
     @property
     def avg_ms(self) -> float:
         return self.total_ms / self.total if self.total else 0.0
-
-    def routing_score(self) -> float:
-        """路由评分：成功率高、延迟低的 Agent 得分高。"""
-        latency_score = 1.0 / (1.0 + self.avg_ms / 1000)
-        base_score = self.success_rate * 0.7 + latency_score * 0.3
-        return base_score * max(0.0, 1.0 - self.monitor_penalty)
 
 
 @dataclass
@@ -367,20 +322,11 @@ class BaseAgent:
             retrieval_required=retrieval_required,
             retrieval_gating_reason=retrieval_gating_reason,
         ) as turn_span:
-            if self.agent_type in (AgentType.TRAINING, AgentType.NUTRITION):
-                if not self.stats.available():
-                    turn_span.update_attributes({"success": False, "status": "failed", "error_code": "agent_busy"})
-                    turn_span.set_error("agent_busy")
-                    return AgentResponse(agent_type=self.agent_type, content="Agent 恢复探测中", success=False, status="failed", error_code="agent_busy")
-                if self.stats.retry_at:
-                    self.stats.probe_running = True
-                    self.stats.probe_owner = req.request_id
             self.stats.total += 1
             try:
                 call_result = await self._call_llm(req)
                 ms = (time.monotonic() - t0) * 1000
                 complete = call_result.status == "success"
-                self.stats.record(complete, ms, req.request_id)
                 self.stats.success += int(complete)
                 self.stats.total_ms += ms
                 escalate = self._needs_escalation(call_result.content)
@@ -409,11 +355,9 @@ class BaseAgent:
             except asyncio.CancelledError:
                 elapsed = (time.monotonic() - t0) * 1000
                 self.stats.total_ms += elapsed
-                self.stats.record(False, elapsed, req.request_id)
                 raise
             except Exception as ex:
                 ms = (time.monotonic() - t0) * 1000
-                self.stats.record(False, ms, req.request_id)
                 self.stats.total_ms += ms
                 logger.error(f"{self.agent_type.value} 处理失败: {ex}")
                 tools_used = ex.tools_used if isinstance(ex, AgentCallError) else []
@@ -1002,7 +946,6 @@ class EscalationAgent(BaseAgent):
             ms = (time.monotonic() - t0) * 1000
             self.stats.success += 1
             self.stats.total_ms += ms
-            self.stats.record(True, ms, req.request_id)
             turn_span.update_attributes({
                 "success": True,
                 "status": "success",
@@ -1151,9 +1094,9 @@ class AgentOrchestrator:
     """
     多 Agent 编排器。
 
-    路由逻辑（三层）：
+    路由逻辑：
       1. 意图 → Agent 类型映射
-      2. 同类多实例时按 routing_score() 选最优
+      2. 从 Agent 池选择对应类型的实例
       3. 专属 Agent 失败时降级到 GeneralAgent
     """
 
@@ -1168,10 +1111,6 @@ class AgentOrchestrator:
         IntentCategory.ESCALATION: AgentType.ESCALATION,
         IntentCategory.HUMAN_HANDOFF: AgentType.ESCALATION,
     }
-
-    # Monitor 的降权达到该值时，专业 Agent 暂停接收新请求并回退到 GeneralAgent。
-    # 使用环境变量可按线上数据调整，默认值与 Monitor 的严重成功率惩罚上限一致。
-    MONITOR_FALLBACK_PENALTY = 0.5
 
     def __init__(
         self,
@@ -1595,13 +1534,7 @@ class AgentOrchestrator:
             )
 
         scores = self._domain_scores(req)
-        degraded_agents = {
-            agent_type
-            for agent_type in (AgentType.TRAINING, AgentType.NUTRITION)
-            if scores.get(agent_type, 0.0) > 0 and self._monitor_degraded(agent_type)
-        }
-        # 保留专业任务的目标，使执行前不可用和执行后失败都沿同一专业主题回退。
-        # 原 _best_agent 的性能/熔断检查与 _execute 的回退机制继续生效。
+        degraded_agents: set = set()
         available_scores = scores
         if not available_scores:
             return (
@@ -1625,9 +1558,6 @@ class AgentOrchestrator:
         ]
 
         reason = self._routing_reason(req, available_scores, primary_agent, supporting_agents)
-        if degraded_agents:
-            degraded_text = ", ".join(sorted(agent.value for agent in degraded_agents))
-            reason += f", monitor_fallback=[{degraded_text}]"
         decision = RoutingDecision(
             primary_agent=primary_agent,
             supporting_agents=supporting_agents,
@@ -1717,24 +1647,9 @@ class AgentOrchestrator:
         return not known and not any((req.entities or {}).values())
 
     def _best_agent(self, agent_type: AgentType) -> Optional[BaseAgent]:
-        """
-        性能路由：从同类 Agent 中选 routing_score() 最高的。
-        这是"基于在线表现动态调整路由"的核心。
-        """
+        """从同类 Agent 池中取出可用实例。"""
         agents = self._pool.get(agent_type, [])
-        if not agents:
-            return None
-        eligible = [a for a in agents if agent_type not in (AgentType.TRAINING, AgentType.NUTRITION) or a.stats.available()]
-        return max(eligible, key=lambda a: a.stats.routing_score()) if eligible else None
-
-    def _monitor_degraded(self, agent_type: AgentType) -> bool:
-        """专业 Agent 降权过高时由路由层回退，确保单实例部署也能生效。"""
-        if agent_type in (AgentType.GENERAL, AgentType.ESCALATION):
-            return False
-        agents = self._pool.get(agent_type, [])
-        if not agents:
-            return False
-        return all(not agent.stats.available() for agent in agents)
+        return agents[0] if agents else None
 
     async def _execute(self, req: Request, agent_type: AgentType) -> AgentResponse:
         """执行 Agent，失败时降级到 GeneralAgent。"""
@@ -1819,22 +1734,17 @@ class AgentOrchestrator:
 
         return response
 
-    # ── 统计（供 Monitor 读取）────────────────────────────────────────────────
+    # ── 运行时统计 ────────────────────────────────────────────────────────────
 
     def get_stats(self) -> Dict[str, Any]:
         result = {}
         for agent_type, agents in self._pool.items():
             for i, agent in enumerate(agents):
                 key = f"{agent_type.value}_{i}"
-                recent_n, recent_sr, recent_ms = agent.stats.recent()
                 result[key] = {
-                    "recent_total": recent_n, "recent_success_rate": recent_sr, "recent_avg_ms": recent_ms,
-                    "recovery_state": "probing" if agent.stats.probe_running else "cooldown" if agent.stats.retry_at else "healthy",
                     "total":        agent.stats.total,
                     "success_rate": round(agent.stats.success_rate, 3),
                     "avg_ms":       round(agent.stats.avg_ms, 1),
-                    "monitor_penalty": round(agent.stats.monitor_penalty, 3),
-                    "routing_score": round(agent.stats.routing_score(), 3),
                     "role": agent.profile.role,
                     "workflow": list(agent.profile.workflow),
                     "tool_scope": list(agent.get_tools()),
@@ -1842,15 +1752,3 @@ class AgentOrchestrator:
                     "model": agent._model,
                 }
         return result
-
-    def update_routing_penalties(self, penalties: Dict[str, float]) -> None:
-        """
-        接收 Monitor 的在线表现反馈，动态调整路由惩罚项。
-
-        penalties 的 key 使用 get_stats() 中的 agent key，例如 training_0。
-        """
-        for agent_type, agents in self._pool.items():
-            for i, agent in enumerate(agents):
-                key = f"{agent_type.value}_{i}"
-                penalty = penalties.get(key, 0.0)
-                agent.stats.set_penalty(min(max(penalty, 0.0), 0.9))

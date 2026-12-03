@@ -12,7 +12,6 @@ import fakeredis.aioredis
 import httpx
 import pytest
 import pytest_asyncio
-from prometheus_client import CollectorRegistry
 
 try:
     import chromadb
@@ -29,7 +28,6 @@ from evaluation.evaluator import EndToEndEvaluator, QualityScores
 from core.concurrency import KeyedLocks
 from core.intent_recognizer import IntentCategory, IntentRecognizer, IntentResult, UrgencyLevel
 from memory.conversation_memory import MemoryManager
-from monitor.performance_monitor import PerformanceMonitor
 
 
 def text_response(text="回复完成", stop="end_turn"):
@@ -66,7 +64,6 @@ async def services(monkeypatch):
     monkeypatch.setattr(api, "_memory", memory)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_profile_updater", None)
-    monkeypatch.setattr(api, "_monitor", None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
         yield memory, orch, client, http
     await memory._redis.aclose()
@@ -191,7 +188,7 @@ async def test_concurrent_retries_execute_once_and_bind_authenticated_identity(s
     assert first.json() == second.json() and model.messages.create.await_count == 1
     assert await memory._redis.llen(memory._wm_key("real", "c")) == 2
     assert not await memory._redis.exists(memory._wm_key("u", "c"))
-    assert (await http.get("/monitor", headers=headers)).status_code == 403
+    assert (await http.get("/trace/tools", headers=headers)).status_code == 403
     assert (await http.post("/chat", json=body())).status_code == 401
 
 
@@ -320,11 +317,8 @@ async def test_concurrent_compression_commits_only_one_snapshot(services):
 
 
 @pytest.mark.asyncio
-async def test_http_timing_includes_memory_commit_and_metrics_work_without_extra_port(services, monkeypatch):
+async def test_http_timing_includes_memory_commit_and_metrics_endpoint_works(services, monkeypatch):
     memory, orch, model, http = services
-    registry = CollectorRegistry()
-    monitor = PerformanceMonitor(orch, SimpleNamespace(), registry=registry)
-    monkeypatch.setattr(api, "_monitor", monitor)
     original_commit = memory.commit_turn
 
     async def delayed_commit(*args, **kwargs):
@@ -335,10 +329,5 @@ async def test_http_timing_includes_memory_commit_and_metrics_work_without_extra
     response = await http.post("/chat", json=body())
     total = float(response.headers["Server-Timing"].split("=")[1])
     assert total >= response.json()["latency_ms"] + 20
-    samples = [s for metric in registry.collect() for s in metric.samples]
-    assert next(s.value for s in samples if s.name == "requests_total") == 1
-    assert next(s.value for s in samples if s.name == "chat_latency_ms_count") == 1
-    histogram = monitor._prom["agent_latency_ms"].labels(agent="bucket-check")
-    histogram.observe(3000)
-    assert next(s.value for s in histogram.collect()[0].samples
-                if s.name.endswith("_bucket") and s.labels["le"] == "3000.0") == 1
+    metrics = await http.get("/metrics")
+    assert metrics.status_code == 200

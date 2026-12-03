@@ -12,31 +12,6 @@ from test_knowledge_base import make_kb
 from core.access import identity
 
 
-def test_old_inflight_completion_cannot_release_probe():
-    async def run():
-        entered = {k: asyncio.Event() for k in ('old', 'probe')}
-        release = {k: asyncio.Event() for k in entered}
-        agent = TrainingAgent(None, 'test')
-        async def llm(req):
-            entered[req.message].set()
-            await release[req.message].wait()
-            return AgentCallResult('ok')
-        agent._call_llm = llm
-        old = asyncio.create_task(agent.handle(make_request(message='old')))
-        await entered['old'].wait()
-        agent.stats.set_penalty(.8)
-        agent.stats.retry_at = time.monotonic()-1
-        probe = asyncio.create_task(agent.handle(make_request(message='probe')))
-        await entered['probe'].wait()
-        release['old'].set()
-        await old
-        assert not agent.stats.available() and agent.stats.probe_running
-        release['probe'].set()
-        await probe
-        assert agent.stats.available() and not agent.stats.probe_running
-    asyncio.run(run())
-
-
 def test_old_tool_success_cannot_close_new_circuit():
     breaker = CircuitBreaker(failure_threshold=1, recovery_s=0)
     assert breaker.allow()
