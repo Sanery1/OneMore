@@ -5,6 +5,9 @@ from math import isfinite
 import re
 
 REFERENCE = re.compile(r"\[([+-]?[0-9]+)\]")
+_REFS_AFTER_SENTENCE = re.compile(r"([。！？!?；;])([ \t]*(?:\[[0-9]+\][ \t]*)+)")
+_SENTENCE = re.compile(r"[。！？!?；;\n]+|(?<=\.)[ \t]+")
+_FREEFORM_SOURCE = re.compile(r"https?://|www\.|《[^》]+》|\]\(", re.IGNORECASE)
 CITATION_INSTRUCTION = (
     "每个教材事实单独成句，在句末标注对应的 [n]。只使用本轮服务端提供的编号，"
     "没有来源支持的内容不得陈述。不得自行创造编号、书名、论文、链接或机构名。"
@@ -21,6 +24,36 @@ def numbered_evidence(sources: list["RetrievedSource"], start: int = 1) -> list[
 def offset_references(text: str, count: int, offset: int) -> str:
     mapping = {str(index): f"[{index + offset}]" for index in range(1, count + 1)}
     return REFERENCE.sub(lambda match: mapping.get(match[1], match[0]), text)
+
+
+@dataclass(frozen=True)
+class CitationCheck:
+    text: str
+    cited: int
+    out_of_range: int
+    unsupported: bool
+
+
+def check_citations(text: str, source_count: int, *, require_evidence: bool) -> CitationCheck:
+    indices = {str(index) for index in range(1, source_count + 1)}
+    cited = out_of_range = 0
+
+    def strip_unknown(match: re.Match) -> str:
+        nonlocal cited, out_of_range
+        if match[1] in indices:
+            cited += 1
+            return match[0]
+        out_of_range += 1
+        return ""
+
+    clean = REFERENCE.sub(strip_unknown, text)
+    sentences = _SENTENCE.split(_REFS_AFTER_SENTENCE.sub(r"\2\1", clean))
+    uncited = any(
+        re.search(r"\w", REFERENCE.sub("", sentence)) and not REFERENCE.search(sentence)
+        for sentence in sentences
+    )
+    unsupported = require_evidence and (cited == 0 or uncited or bool(_FREEFORM_SOURCE.search(clean)))
+    return CitationCheck(clean.strip(), cited, out_of_range, unsupported)
 
 
 @dataclass(frozen=True)

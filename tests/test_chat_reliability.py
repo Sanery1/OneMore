@@ -95,7 +95,7 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     model.messages.create.side_effect = [
         SimpleNamespace(content=[{"type": "tool_use", "id": "search-1", "name": "search_knowledge_base",
                                   "input": {"query": "蛋白粉摄入建议"}}]),
-        text_response("这是教材原文。[1]"),
+        text_response("这是教材原文。[1][999]"),
     ]
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
@@ -103,6 +103,17 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
                        if span["name"] == "tool:search_knowledge_base")
     assert result["retrieved_sources"][0]["parent_id"] == logged_docs[0]["parent_id"] == "parent-17"
     assert result["retrieved_sources"][0]["excerpt"] == doc["content"]
+    assert "[1]" in result["response"] and "[999]" not in result["response"]
+    validation = next(span for span in trace["spans"] if span["name"] == "citation_validation")
+    assert validation["attributes"]["citation_out_of_range"] == 1
+
+
+def test_uncited_sentence_is_unsupported_even_with_a_valid_reference_elsewhere():
+    from core.citations import check_citations
+
+    checked = check_citations("第一句。[1] 第二句没有出处。[15]", 1, require_evidence=True)
+    assert checked.cited == checked.out_of_range == 1
+    assert checked.unsupported
 
 
 @pytest.mark.asyncio

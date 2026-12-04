@@ -42,7 +42,10 @@ from agents.tools import (
     general_tools,
 )
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
-from core.citations import CITATION_INSTRUCTION, RetrievedSource, numbered_evidence, offset_references
+from core.citations import (
+    CITATION_INSTRUCTION, CitationCheck, RetrievedSource, check_citations,
+    numbered_evidence, offset_references,
+)
 from core.llm_utils import extract_text_content
 from monitor.tracing import (
     RequestTrace,
@@ -55,6 +58,17 @@ from monitor.tracing import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_citations(content: str, sources: list[RetrievedSource], *, require_evidence: bool,
+                        stage: str) -> CitationCheck:
+    with start_span("citation_validation", kind="citation_validation", stage=stage) as span:
+        result = check_citations(content, len(sources), require_evidence=require_evidence)
+        span.update_attributes({
+            "source_count": len(sources), "cited": result.cited,
+            "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
+        })
+        return result
 
 
 # ── 数据结构 ──────────────────────────────────────────────────────────────────
@@ -128,6 +142,7 @@ class AgentResponse:
     status: str = "success"
     error_code: Optional[str] = None
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
+    citation_out_of_range: int = 0
 
 
 @dataclass
@@ -138,6 +153,7 @@ class AgentCallResult:
     tool_traces: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "success"
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
+    citation_out_of_range: int = 0
 
 
 class AgentCallError(RuntimeError):
@@ -194,6 +210,7 @@ class OrchestratorResult:
     error_code: Optional[str] = None
     trace: Optional[Dict[str, Any]] = None
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
+    citation_out_of_range: int = 0
 
 
 @dataclass
@@ -344,6 +361,7 @@ class BaseAgent:
                     status=call_result.status,
                     error_code="calculation_failed" if call_result.status == "failed" else None,
                     retrieved_sources=call_result.retrieved_sources,
+                    citation_out_of_range=call_result.citation_out_of_range,
                 )
                 turn_span.update_attributes({
                     "success": resp_obj.success,
@@ -498,6 +516,9 @@ class BaseAgent:
                                   if retrieval_failed else
                                   "本次知识库资料不足以支持以下内容，下面是一般知识补充，尚未通过本次知识库核实。")
                         content = notice + "\n\n" + content
+                    checked = _validate_citations(content, retrieved_sources, require_evidence=retrieval_required,
+                                                  stage=self.agent_type.value)
+                    content = checked.text
                     summary = calculation_summary(tool_traces)
                     if summary and not self._needs_escalation(content):
                         # 纯计算只呈现函数结果，避免模型改写数值；知识解释保留原回答。
@@ -510,6 +531,7 @@ class BaseAgent:
                         tool_traces=list(tool_traces),
                         status="partial" if getattr(resp, "stop_reason", None) == "max_tokens" else "success",
                         retrieved_sources=list(retrieved_sources),
+                        citation_out_of_range=checked.out_of_range,
                     )
 
                 messages.append({"role": "assistant", "content": resp.content})
@@ -997,6 +1019,7 @@ class ResponseComposer:
             candidate_count=len(responses),
         ) as comp_span:
             successful = [response for response in responses if response.success and response.content.strip()]
+            out_of_range = sum(response.citation_out_of_range for response in responses)
             status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
             if not successful:
                 comp_span.update_attributes({"mode": "failed", "llm_called": False, "status": "failed"})
@@ -1010,7 +1033,8 @@ class ResponseComposer:
                     "output_text": successful[0].content,
                 })
                 return AgentCallResult(successful[0].content, status=status,
-                                       retrieved_sources=successful[0].retrieved_sources)
+                                       retrieved_sources=successful[0].retrieved_sources,
+                                       citation_out_of_range=out_of_range)
             sources = []
             remapped = []
             for response in successful:
@@ -1027,7 +1051,8 @@ class ResponseComposer:
                     "status": status,
                     "output_text": merged_calc,
                 })
-                return AgentCallResult(merged_calc, status=status, retrieved_sources=sources)
+                return AgentCallResult(merged_calc, status=status, retrieved_sources=sources,
+                                       citation_out_of_range=out_of_range)
 
             evidence = "\n\n".join(
                 f"[{response.agent_type.value} Agent 输出]\n{response.content}"
@@ -1077,6 +1102,8 @@ class ResponseComposer:
                 comp_span.set_usage_from_response(response, model=self._model)
                 content = extract_text_content(response.content).strip()
                 if content:
+                    checked = _validate_citations(content, sources, require_evidence=bool(sources), stage="composer")
+                    content = checked.text
                     if (any("知识库" in r.content and "补充" in r.content for r in successful)
                             and not BaseAgent._needs_escalation(self, content)
                             and not ("知识库" in content and "补充" in content)):
@@ -1089,7 +1116,8 @@ class ResponseComposer:
                         "status": final_status,
                         "output_text": content,
                     })
-                    return AgentCallResult(content, status=final_status, retrieved_sources=sources)
+                    return AgentCallResult(content, status=final_status, retrieved_sources=sources,
+                                           citation_out_of_range=out_of_range + checked.out_of_range)
                 fallback_reason = "composer_empty_output"
             except Exception as ex:
                 logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
@@ -1109,7 +1137,8 @@ class ResponseComposer:
                 "output_text": fallback_content,
             })
             comp_span.set_error(fallback_reason)
-            return AgentCallResult(fallback_content, status=status, retrieved_sources=sources)
+            return AgentCallResult(fallback_content, status=status, retrieved_sources=sources,
+                                   citation_out_of_range=out_of_range)
 
 
 # ── 编排器 ────────────────────────────────────────────────────────────────────
@@ -1399,6 +1428,7 @@ class AgentOrchestrator:
             tools_used=list(response.tools_used),
             tool_traces=list(response.tool_traces),
             retrieved_sources=response.retrieved_sources,
+            citation_out_of_range=response.citation_out_of_range,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=response.status if response.success else "failed",
@@ -1474,6 +1504,7 @@ class AgentOrchestrator:
             tools_used=tools_used,
             tool_traces=tool_traces,
             retrieved_sources=composed.retrieved_sources,
+            citation_out_of_range=composed.citation_out_of_range,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=composed.status,
