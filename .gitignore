@@ -43,3 +43,7 @@ data/chroma_*/
 *~
 *.bak
 docker-compose(1).yml
+
+# Pytest 缓存与临时目录
+.pytest_cache/
+.pytest_tmp/
