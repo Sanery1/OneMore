@@ -117,3 +117,64 @@ def test_intent_response_exposes_embedding_source(monkeypatch):
         assert rec._cache_key('a'*200+'b') != rec._cache_key('a'*200+'c')
         await rec.client.close()
     asyncio.run(run())
+
+
+def test_stub_embedding_provider_sync_and_async_contract():
+    import math
+    from core.embeddings import StubEmbeddingProvider
+    from memory.retrieval import EpisodeEmbedder
+
+    async def run():
+        stub = StubEmbeddingProvider(dimension=16)
+        texts = ["深蹲动作要点", "训练后蛋白质补充"]
+        sync_vecs = stub.embed_texts(texts)
+        async_vecs = await stub.embed_texts_async(texts)
+        assert sync_vecs == async_vecs
+        assert len(sync_vecs) == 2 and all(len(v) == 16 for v in sync_vecs)
+        assert sync_vecs[0] != sync_vecs[1]
+        for vec in sync_vecs:
+            assert math.isclose(math.sqrt(sum(x * x for x in vec)), 1.0, rel_tol=1e-6)
+
+        # 薄封装委托验证：IntentEmbedding 与 EpisodeEmbedder 均可无缝注入 StubEmbeddingProvider
+        intent_emb = IntentEmbedding(embedding_provider=stub)
+        groups, qvec, source = await intent_emb.vectors("深蹲动作要点", {"training": ["深蹲动作要点"]}, local)
+        assert source == "stub/stub-embedding" and qvec == sync_vecs[0] and groups["training"][0] == sync_vecs[0]
+
+        ep_stub = StubEmbeddingProvider(dimension=EpisodeEmbedder.DIMS)
+        ep = EpisodeEmbedder(embedding_provider=ep_stub)
+        ep_vec = await ep.embed("深蹲动作要点")
+        assert ep_vec == ep_stub.embed_texts(["深蹲动作要点"])[0]
+        assert len(ep_vec) == EpisodeEmbedder.DIMS
+
+        # 维度不匹配时 EpisodeEmbedder 仍返回 None（绝不污染 1024 维列）
+        bad_ep = EpisodeEmbedder(embedding_provider=StubEmbeddingProvider(dimension=16))
+        assert await bad_ep.embed("深蹲动作要点") is None
+
+    asyncio.run(run())
+
+
+def test_embedding_provider_sync_and_async_produce_identical_vectors():
+    from core.embeddings import EmbeddingProvider
+
+    async def run():
+        def handler(request):
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {"index": 1, "embedding": [0.0, 4.0]},
+                        {"index": 0, "embedding": [3.0, 0.0]},
+                    ],
+                    "usage": {"total_tokens": 12},
+                },
+            )
+
+        sync_client = httpx.Client(transport=httpx.MockTransport(handler))
+        prov = EmbeddingProvider(provider="siliconflow", api_key="test-key", dimension=2, http_client=sync_client)
+        sync_vecs = prov.embed_texts(["a", "b"])
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as async_client:
+            async_vecs = await prov.embed_texts_async(["a", "b"], http_client=async_client)
+        assert sync_vecs == async_vecs == [[1.0, 0.0], [0.0, 1.0]]
+        sync_client.close()
+
+    asyncio.run(run())

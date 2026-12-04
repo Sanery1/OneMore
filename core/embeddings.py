@@ -11,10 +11,13 @@
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import math
 import os
 import re
+import struct
 import threading
 import time
 from collections import OrderedDict
@@ -226,20 +229,18 @@ class EmbeddingProvider:
             self._owns_client = True
         return self._http_client
 
-    def embed_texts(self, texts: Sequence[str]) -> List[List[float]]:
-        """批量生成 L2 归一化向量（仅远端 Provider 支持；local 模式交由 ChromaDB 默认模型）。"""
+    def _prepare_texts(self, texts: Sequence[str]) -> List[str]:
         if not self.is_remote:
             raise RuntimeError("local EmbeddingProvider 交由 ChromaDB 内置模型计算，不调用远端 API")
         items = [str(t or "").strip()[: self.max_input_chars] or " " for t in texts]
-        if not items:
-            return []
-        if self.in_cooldown:
+        if items and self.in_cooldown:
             raise RuntimeError(f"EmbeddingProvider 处于冷却中（上次错误: {self.last_error}）")
+        return items
 
+    def _split_cached(self, items: List[str]) -> tuple[List[Optional[List[float]]], List[int], List[str]]:
         results: List[Optional[List[float]]] = [None] * len(items)
         missing_indices: List[int] = []
         missing_texts: List[str] = []
-
         if self._cache_size > 0:
             with self._cache_lock:
                 for idx, txt in enumerate(items):
@@ -253,25 +254,26 @@ class EmbeddingProvider:
         else:
             missing_indices = list(range(len(items)))
             missing_texts = items
+        return results, missing_indices, missing_texts
 
-        if missing_texts:
-            fetched: List[List[float]] = []
-            client = self._get_client()
-            for start in range(0, len(missing_texts), self.batch_size):
-                batch = missing_texts[start : start + self.batch_size]
-                fetched.extend(self._request_batch(client, batch))
-            for idx, txt, vec in zip(missing_indices, missing_texts, fetched):
-                results[idx] = vec
-                if self._cache_size > 0:
-                    with self._cache_lock:
-                        self._cache[txt] = list(vec)
-                        self._cache.move_to_end(txt)
-                        while len(self._cache) > self._cache_size:
-                            self._cache.popitem(last=False)
-
+    def _store_fetched(
+        self,
+        results: List[Optional[List[float]]],
+        missing_indices: List[int],
+        missing_texts: List[str],
+        fetched: List[List[float]],
+    ) -> List[List[float]]:
+        for idx, txt, vec in zip(missing_indices, missing_texts, fetched):
+            results[idx] = vec
+            if self._cache_size > 0:
+                with self._cache_lock:
+                    self._cache[txt] = list(vec)
+                    self._cache.move_to_end(txt)
+                    while len(self._cache) > self._cache_size:
+                        self._cache.popitem(last=False)
         return [v for v in results if v is not None]
 
-    def _request_batch(self, client: httpx.Client, batch: Sequence[str]) -> List[List[float]]:
+    def _build_request(self, batch: Sequence[str]) -> tuple[Dict[str, str], Dict[str, Any]]:
         payload = {
             "model": self.model,
             "input": list(batch),
@@ -281,6 +283,59 @@ class EmbeddingProvider:
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        return headers, payload
+
+    def _record_response(self, body: Dict[str, Any], expected_count: int) -> List[List[float]]:
+        usage = body.get("usage")
+        if isinstance(usage, dict):
+            self.total_tokens += int(usage.get("total_tokens") or usage.get("prompt_tokens") or 0)
+        self.total_calls += 1
+        vectors = self._parse_and_normalize(body, expected_count)
+        self.last_error = None
+        return vectors
+
+    def embed_texts(self, texts: Sequence[str]) -> List[List[float]]:
+        """批量生成 L2 归一化向量（同步入口，供 ChromaDB / RAG 检索使用）。"""
+        items = self._prepare_texts(texts)
+        if not items:
+            return []
+        results, missing_indices, missing_texts = self._split_cached(items)
+        if missing_texts:
+            fetched: List[List[float]] = []
+            client = self._get_client()
+            for start in range(0, len(missing_texts), self.batch_size):
+                batch = missing_texts[start : start + self.batch_size]
+                fetched.extend(self._request_batch(client, batch))
+            return self._store_fetched(results, missing_indices, missing_texts, fetched)
+        return [v for v in results if v is not None]
+
+    async def embed_texts_async(
+        self,
+        texts: Sequence[str],
+        *,
+        http_client: Optional[httpx.AsyncClient] = None,
+    ) -> List[List[float]]:
+        """批量生成 L2 归一化向量（异步入口，与同步入口共用配置、缓存、重试与冷却）。"""
+        items = self._prepare_texts(texts)
+        if not items:
+            return []
+        results, missing_indices, missing_texts = self._split_cached(items)
+        if missing_texts:
+            fetched: List[List[float]] = []
+            if http_client is not None:
+                for start in range(0, len(missing_texts), self.batch_size):
+                    batch = missing_texts[start : start + self.batch_size]
+                    fetched.extend(await self._request_batch_async(http_client, batch))
+            else:
+                async with httpx.AsyncClient(timeout=self.timeout_s, follow_redirects=False) as client:
+                    for start in range(0, len(missing_texts), self.batch_size):
+                        batch = missing_texts[start : start + self.batch_size]
+                        fetched.extend(await self._request_batch_async(client, batch))
+            return self._store_fetched(results, missing_indices, missing_texts, fetched)
+        return [v for v in results if v is not None]
+
+    def _request_batch(self, client: httpx.Client, batch: Sequence[str]) -> List[List[float]]:
+        headers, payload = self._build_request(batch)
         last_exc: Optional[Exception] = None
         for attempt in range(self.max_retries + 1):
             try:
@@ -289,18 +344,48 @@ class EmbeddingProvider:
                     time.sleep(0.5 * (attempt + 1))
                     continue
                 resp.raise_for_status()
-                body = resp.json()
-                usage = body.get("usage")
-                if isinstance(usage, dict):
-                    self.total_tokens += int(usage.get("total_tokens") or usage.get("prompt_tokens") or 0)
-                self.total_calls += 1
-                vectors = self._parse_and_normalize(body, len(batch))
-                self.last_error = None
-                return vectors
+                return self._record_response(resp.json(), len(batch))
             except (httpx.TimeoutException, httpx.TransportError) as ex:
                 last_exc = ex
                 if attempt < self.max_retries:
                     time.sleep(0.5 * (attempt + 1))
+                    continue
+            except httpx.HTTPStatusError as ex:
+                code = ex.response.status_code if ex.response is not None else 0
+                last_exc = RuntimeError(f"http_{code}")
+                break
+            except Exception as ex:
+                last_exc = ex
+                break
+
+        self.last_error = str(last_exc) if last_exc else "embedding_failed"
+        self.retry_at = time.monotonic() + self.cooldown_s
+        raise RuntimeError(f"Embedding 请求失败 ({self.model}): {self.last_error}") from last_exc
+
+    async def _post_and_parse_async(self, client: httpx.AsyncClient, batch: Sequence[str]) -> List[List[float]]:
+        """单次异步请求与严格校验解析（供薄封装客户端复用，不吞原始 HTTPStatusError / ValueError）。"""
+        headers, payload = self._build_request(batch)
+        resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=self.timeout_s)
+        resp.raise_for_status()
+        return self._record_response(resp.json(), len(batch))
+
+    async def _request_batch_async(self, client: httpx.AsyncClient, batch: Sequence[str]) -> List[List[float]]:
+        headers, payload = self._build_request(batch)
+        last_exc: Optional[Exception] = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=self.timeout_s)
+                if resp.status_code in {408, 429, 500, 502, 503, 504} and attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                return self._record_response(resp.json(), len(batch))
+            except asyncio.CancelledError:
+                raise
+            except (httpx.TimeoutException, httpx.TransportError) as ex:
+                last_exc = ex
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
                     continue
             except httpx.HTTPStatusError as ex:
                 code = ex.response.status_code if ex.response is not None else 0
@@ -400,3 +485,76 @@ class ChromaEmbeddingAdapter:
 
     def is_legacy(self) -> bool:
         return False
+
+
+class StubEmbeddingProvider:
+    """确定性离线 Embedding Stub：同步与异步入口对同一文本返回完全一致的单位向量。"""
+
+    def __init__(self, *, dimension: int = DEFAULT_REMOTE_EMBEDDING_DIM, model: str = "stub-embedding") -> None:
+        if int(dimension) < 1:
+            raise ValueError("dimension 必须 >= 1")
+        self.configured_provider = "stub"
+        self.provider = "stub"
+        self.model = model
+        self.dimension = int(dimension)
+        self.base_url = "stub://local"
+        self.endpoint = "stub://local/embeddings"
+        self.last_error: Optional[str] = None
+        self.retry_at: float = 0.0
+        self.total_calls: int = 0
+        self.total_tokens: int = 0
+
+    @property
+    def is_remote(self) -> bool:
+        return True
+
+    @property
+    def in_cooldown(self) -> bool:
+        return False
+
+    def status(self) -> Dict[str, Any]:
+        return {
+            "configured_provider": self.configured_provider,
+            "provider": self.provider,
+            "model": self.model,
+            "dimension": self.dimension,
+            "is_remote": True,
+            "endpoint": self.endpoint,
+            "cooldown": False,
+            "last_error": None,
+            "total_calls": self.total_calls,
+            "total_tokens": self.total_tokens,
+        }
+
+    def _embed_one(self, text: str) -> List[float]:
+        seed = (str(text or "").strip() or " ").encode("utf-8")
+        raw: List[float] = []
+        counter = 0
+        while len(raw) < self.dimension:
+            digest = hashlib.sha256(seed + b":" + str(counter).encode("ascii")).digest()
+            counter += 1
+            for offset in range(0, len(digest), 4):
+                if len(raw) >= self.dimension:
+                    break
+                val = struct.unpack(">I", digest[offset : offset + 4])[0]
+                raw.append((val / 0xFFFFFFFF) * 2.0 - 1.0)
+        norm = math.sqrt(sum(x * x for x in raw)) or 1.0
+        return [x / norm for x in raw]
+
+    def embed_texts(self, texts: Sequence[str]) -> List[List[float]]:
+        items = list(texts)
+        if not items:
+            return []
+        self.total_calls += 1
+        return [self._embed_one(t) for t in items]
+
+    async def embed_texts_async(
+        self,
+        texts: Sequence[str],
+        *,
+        http_client: Optional[httpx.AsyncClient] = None,
+    ) -> List[List[float]]:
+        return self.embed_texts(texts)
+
+    def as_chroma_ef(self) -> ChromaEmbeddingAdapter:
+        return ChromaEmbeddingAdapter(self)  # type: ignore[arg-type]

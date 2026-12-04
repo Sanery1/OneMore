@@ -7,8 +7,11 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Callable, Awaitable, Dict, List, Optional, Sequence, Set, Tuple
 
-import httpx
-
+from core.embeddings import (
+    DEFAULT_REMOTE_EMBEDDING_DIM,
+    DEFAULT_REMOTE_EMBEDDING_MODEL,
+    EmbeddingProvider,
+)
 from memory.extractors import is_history_query
 from memory.models import (
     BodyMetricObservation,
@@ -32,22 +35,50 @@ DEFAULT_READ_TIMEOUT_S = float(os.getenv("MEMORY_READ_TIMEOUT_S", "2.0"))
 
 class EpisodeEmbedder:
     """
-    情景记忆 BGE-M3（1024 维）客户端，复用 SiliconFlow 配置。
+    情景记忆向量客户端薄封装：委托 core.embeddings.EmbeddingProvider（默认 1024 维）。
     重要红线：Embedding 失败时返回 None（跳过检索或 Outbox 重试），绝不向 1024 维列写入 256 维本地哈希向量。
     """
 
-    MODEL = "BAAI/bge-m3"
-    URL = "https://api.siliconflow.cn/v1/embeddings"
-    DIMS = 1024
+    MODEL = DEFAULT_REMOTE_EMBEDDING_MODEL
+    DIMS = DEFAULT_REMOTE_EMBEDDING_DIM
 
-    def __init__(self, *, embed_fn: Optional[Callable[[str], Awaitable[Optional[List[float]]]]] = None) -> None:
-        self._key = os.getenv("SILICONFLOW_API_KEY", "").strip()
-        self._provider = os.getenv("MEMORY_EMBEDDING_PROVIDER", os.getenv("INTENT_EMBEDDING_PROVIDER", "auto")).strip().lower()
+    def __init__(
+        self,
+        *,
+        embed_fn: Optional[Callable[[str], Awaitable[Optional[List[float]]]]] = None,
+        embedding_provider: Optional[Any] = None,
+    ) -> None:
+        self._key = (
+            os.getenv("RAG_EMBEDDING_API_KEY", "").strip()
+            or os.getenv("SILICONFLOW_API_KEY", "").strip()
+        )
+        self._provider = os.getenv(
+            "MEMORY_EMBEDDING_PROVIDER",
+            os.getenv("INTENT_EMBEDDING_PROVIDER", "auto"),
+        ).strip().lower()
         self._embed_fn = embed_fn
+        if embedding_provider is not None:
+            self._embedding_provider = embedding_provider
+        elif self._provider != "local" and bool(self._key):
+            eff_provider = self._provider if self._provider in {"auto", "siliconflow", "openai"} else "auto"
+            self._embedding_provider = EmbeddingProvider(
+                provider=eff_provider,
+                api_key=self._key,
+                model=self.MODEL,
+                dimension=self.DIMS,
+                max_input_chars=2000,
+                timeout_s=3.5,
+                max_retries=0,
+                cooldown_s=45.0,
+            )
+        else:
+            self._embedding_provider = None
 
     @property
     def enabled(self) -> bool:
-        return self._embed_fn is not None or (self._provider != "local" and bool(self._key))
+        return self._embed_fn is not None or (
+            self._embedding_provider is not None and bool(getattr(self._embedding_provider, "is_remote", True))
+        )
 
     async def embed(self, text: str) -> Optional[List[float]]:
         clean = (text or "").strip()
@@ -58,21 +89,11 @@ class EpisodeEmbedder:
             return vec if (vec and len(vec) == self.DIMS) else None
         try:
             async with asyncio.timeout(4.0):
-                async with httpx.AsyncClient(timeout=3.5, follow_redirects=False) as client:
-                    resp = await client.post(
-                        self.URL,
-                        headers={"Authorization": f"Bearer {self._key}"},
-                        json={"model": self.MODEL, "input": [clean[:2000]]},
-                    )
-                    resp.raise_for_status()
-                    data = resp.json().get("data") or []
-                    if not data:
-                        return None
-                    vec = data[0].get("embedding")
-                    if isinstance(vec, list) and len(vec) == self.DIMS:
-                        return [float(x) for x in vec]
+                vecs = await self._embedding_provider.embed_texts_async([clean[:2000]])
+                if vecs and isinstance(vecs[0], list) and len(vecs[0]) == self.DIMS:
+                    return [float(x) for x in vecs[0]]
         except Exception as ex:
-            logger.warning("情景记忆 BGE-M3 Embedding 失败，本轮跳过向量检索: %s", type(ex).__name__)
+            logger.warning("情景记忆 Embedding 失败，本轮跳过向量检索: %s", type(ex).__name__)
         return None
 
 
