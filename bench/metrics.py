@@ -8,7 +8,7 @@ import math
 import pathlib
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 
 # ── 文档身份哈希与目标匹配 ────────────────────────────────────────────────────
@@ -349,6 +349,23 @@ def compute_ranking_metrics(
     }
 
 
+def saved_case_ids(before: Sequence[Dict[str, Any]], after: Sequence[Dict[str, Any]]) -> List[str]:
+    """Find positive cases newly in Top-1/3 or with MRR improved by at least 0.25."""
+    baseline = {row["case_id"]: row["metrics"] for row in before if not row["is_negative"]}
+    saved = []
+    for row in after:
+        previous = baseline.get(row["case_id"])
+        if row["is_negative"] or previous is None:
+            continue
+        metrics = row["metrics"]
+        if (
+            any(metrics[key] > previous[key] for key in ("hit_at_1", "hit_at_3"))
+            or metrics["mrr"] - previous["mrr"] >= 0.25
+        ):
+            saved.append(row["case_id"])
+    return saved
+
+
 def _percentile(values: Sequence[float], pct: float) -> float:
     if not values:
         return 0.0
@@ -364,6 +381,15 @@ def _percentile(values: Sequence[float], pct: float) -> float:
 
 def _mean(values: Sequence[float]) -> float:
     return round(sum(values) / len(values), 4) if values else 0.0
+
+
+def dedupe_parent_candidates(docs: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    unique = {}
+    for doc in docs:
+        parent = doc.get("parent_id")
+        key = ("parent", parent) if parent else ("chunk", doc.get("document_id"), doc.get("chunk"))
+        unique.setdefault(key, doc)
+    return list(unique.values())
 
 
 def _dedupe_docs(doc_lists: Sequence[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:

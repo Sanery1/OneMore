@@ -1,0 +1,3254 @@
+{
+  "kind": "rewrite-decomp",
+  "command": "python -m bench.cli rewrite-decomp --repeat 5",
+  "run_id": "rewrite-decomp-20261204-163652-607891Z",
+  "commit": "6e05ea4",
+  "repeat": 5,
+  "started_at": "2026-12-04T16:36:52.720325+00:00",
+  "embedding_model": "BAAI/bge-m3",
+  "reranker_model": "qwen3-reranker-8b",
+  "reranker_instruction": "Given a fitness, exercise biomechanics, or sports nutrition query (including colloquial descriptions), retrieve the most relevant textbook passages that directly answer it.",
+  "reranker_max_doc_chars": 1600,
+  "rewrite_model": "deepseek-flash",
+  "frozen_manifest_sha256": "2076226900414fc859b014cc449f809efad88771fdb84b6d3785dec26f0e521f",
+  "suites": {
+    "rag_longdoc_hard_v1": "data/eval/suites/rag_longdoc_hard_v1.json",
+    "rag_retrieval_v1": "data/eval/suites/rag_retrieval_v1.json"
+  },
+  "negative_extension": {
+    "path": "bench/rag_longdoc_hard_v1_neg_ext.json",
+    "sha256": "e0f6ee4e512064a7b74b332d2499c95c056d4946c1584d002f0be236ed120c22"
+  },
+  "pool_identity": "parent_id",
+  "rewrite_request_timeout_seconds_for_new_cases": 45,
+  "completed_at": "2026-12-04T17:07:11.561710+00:00",
+  "datasets": {
+    "rag_longdoc_hard_v1": {
+      "groups": {
+        "G1": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              19,
+              19,
+              19,
+              19,
+              19
+            ],
+            "mean_count": 19,
+            "min_count": 19,
+            "max_count": 19,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.8636363636363636,
+            "min": 0.8636363636363636,
+            "max": 0.8636363636363636,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G2": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              18,
+              18,
+              18,
+              18,
+              18
+            ],
+            "mean_count": 18,
+            "min_count": 18,
+            "max_count": 18,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.8181818181818182,
+            "min": 0.8181818181818182,
+            "max": 0.8181818181818182,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G3": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              18,
+              18,
+              18,
+              18,
+              18
+            ],
+            "mean_count": 18,
+            "min_count": 18,
+            "max_count": 18,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.8181818181818182,
+            "min": 0.8181818181818182,
+            "max": 0.8181818181818182,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G4": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              20,
+              19,
+              20,
+              20,
+              20
+            ],
+            "mean_count": 19.8,
+            "min_count": 19,
+            "max_count": 20,
+            "spread_cases": 1,
+            "radius_cases": 1,
+            "mean": 0.9,
+            "min": 0.8636363636363636,
+            "max": 0.9090909090909091,
+            "radius": 0.045454545454545456
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "negative": {
+        "G1": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G2": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G3": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G4": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "pool_sizes": {
+        "G1": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G2": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G3": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G4": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ]
+      },
+      "negative_extended": {
+        "G1": {
+          "negative_rejected": {
+            "denominator": 15,
+            "counts": [
+              15,
+              15,
+              15,
+              15,
+              15
+            ],
+            "mean_count": 15,
+            "min_count": 15,
+            "max_count": 15,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G2": {
+          "negative_rejected": {
+            "denominator": 15,
+            "counts": [
+              15,
+              15,
+              15,
+              15,
+              15
+            ],
+            "mean_count": 15,
+            "min_count": 15,
+            "max_count": 15,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G3": {
+          "negative_rejected": {
+            "denominator": 15,
+            "counts": [
+              15,
+              15,
+              15,
+              15,
+              15
+            ],
+            "mean_count": 15,
+            "min_count": 15,
+            "max_count": 15,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G4": {
+          "negative_rejected": {
+            "denominator": 15,
+            "counts": [
+              15,
+              15,
+              15,
+              15,
+              15
+            ],
+            "mean_count": 15,
+            "min_count": 15,
+            "max_count": 15,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "saved_cases": {
+        "G2 vs G1": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "G3 vs G2": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "G4 vs G1": [
+          [
+            "LH_T06"
+          ],
+          [],
+          [
+            "LH_T06"
+          ],
+          [
+            "LH_T06"
+          ],
+          [
+            "LH_T06"
+          ]
+        ]
+      },
+      "g3_candidate_sources": {
+        "original": [
+          130,
+          137,
+          140,
+          146,
+          145
+        ],
+        "terminology": [
+          169,
+          176,
+          173,
+          170,
+          166
+        ],
+        "hyde": [
+          182,
+          185,
+          183,
+          184,
+          185
+        ],
+        "step_back": [
+          170,
+          165,
+          174,
+          170,
+          161
+        ]
+      }
+    },
+    "rag_retrieval_v1": {
+      "groups": {
+        "G1": {
+          "hit_at_1": {
+            "denominator": 81,
+            "counts": [
+              80,
+              80,
+              80,
+              80,
+              80
+            ],
+            "mean_count": 80,
+            "min_count": 80,
+            "max_count": 80,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.9876543209876543,
+            "min": 0.9876543209876543,
+            "max": 0.9876543209876543,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G2": {
+          "hit_at_1": {
+            "denominator": 81,
+            "counts": [
+              80,
+              80,
+              80,
+              80,
+              80
+            ],
+            "mean_count": 80,
+            "min_count": 80,
+            "max_count": 80,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.9876543209876543,
+            "min": 0.9876543209876543,
+            "max": 0.9876543209876543,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G3": {
+          "hit_at_1": {
+            "denominator": 81,
+            "counts": [
+              80,
+              80,
+              80,
+              80,
+              80
+            ],
+            "mean_count": 80,
+            "min_count": 80,
+            "max_count": 80,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.9876543209876543,
+            "min": 0.9876543209876543,
+            "max": 0.9876543209876543,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G4": {
+          "hit_at_1": {
+            "denominator": 81,
+            "counts": [
+              80,
+              80,
+              81,
+              80,
+              80
+            ],
+            "mean_count": 80.2,
+            "min_count": 80,
+            "max_count": 81,
+            "spread_cases": 1,
+            "radius_cases": 1,
+            "mean": 0.9901234567901235,
+            "min": 0.9876543209876543,
+            "max": 1.0,
+            "radius": 0.012345679012345678
+          },
+          "hit_at_3": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 81,
+            "counts": [
+              81,
+              81,
+              81,
+              81,
+              81
+            ],
+            "mean_count": 81,
+            "min_count": 81,
+            "max_count": 81,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "negative": {
+        "G1": {
+          "negative_rejected": {
+            "denominator": 10,
+            "counts": [
+              10,
+              10,
+              10,
+              10,
+              10
+            ],
+            "mean_count": 10,
+            "min_count": 10,
+            "max_count": 10,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G2": {
+          "negative_rejected": {
+            "denominator": 10,
+            "counts": [
+              10,
+              10,
+              10,
+              10,
+              10
+            ],
+            "mean_count": 10,
+            "min_count": 10,
+            "max_count": 10,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G3": {
+          "negative_rejected": {
+            "denominator": 10,
+            "counts": [
+              10,
+              10,
+              10,
+              10,
+              10
+            ],
+            "mean_count": 10,
+            "min_count": 10,
+            "max_count": 10,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "G4": {
+          "negative_rejected": {
+            "denominator": 10,
+            "counts": [
+              10,
+              10,
+              10,
+              10,
+              10
+            ],
+            "mean_count": 10,
+            "min_count": 10,
+            "max_count": 10,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "pool_sizes": {
+        "G1": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G2": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G3": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ],
+        "G4": [
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          },
+          {
+            "min": 10,
+            "max": 10
+          }
+        ]
+      },
+      "query_type": {
+        "concept": {
+          "G1": {
+            "hit_at_1": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G2": {
+            "hit_at_1": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G3": {
+            "hit_at_1": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G4": {
+            "hit_at_1": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 30,
+              "counts": [
+                30,
+                30,
+                30,
+                30,
+                30
+              ],
+              "mean_count": 30,
+              "min_count": 30,
+              "max_count": 30,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          }
+        },
+        "colloquial": {
+          "G1": {
+            "hit_at_1": {
+              "denominator": 28,
+              "counts": [
+                27,
+                27,
+                27,
+                27,
+                27
+              ],
+              "mean_count": 27,
+              "min_count": 27,
+              "max_count": 27,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 0.9642857142857143,
+              "min": 0.9642857142857143,
+              "max": 0.9642857142857143,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G2": {
+            "hit_at_1": {
+              "denominator": 28,
+              "counts": [
+                27,
+                27,
+                27,
+                27,
+                27
+              ],
+              "mean_count": 27,
+              "min_count": 27,
+              "max_count": 27,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 0.9642857142857143,
+              "min": 0.9642857142857143,
+              "max": 0.9642857142857143,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G3": {
+            "hit_at_1": {
+              "denominator": 28,
+              "counts": [
+                27,
+                27,
+                27,
+                27,
+                27
+              ],
+              "mean_count": 27,
+              "min_count": 27,
+              "max_count": 27,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 0.9642857142857143,
+              "min": 0.9642857142857143,
+              "max": 0.9642857142857143,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G4": {
+            "hit_at_1": {
+              "denominator": 28,
+              "counts": [
+                27,
+                27,
+                28,
+                27,
+                27
+              ],
+              "mean_count": 27.2,
+              "min_count": 27,
+              "max_count": 28,
+              "spread_cases": 1,
+              "radius_cases": 1,
+              "mean": 0.9714285714285714,
+              "min": 0.9642857142857143,
+              "max": 1.0,
+              "radius": 0.03571428571428571
+            },
+            "hit_at_3": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 28,
+              "counts": [
+                28,
+                28,
+                28,
+                28,
+                28
+              ],
+              "mean_count": 28,
+              "min_count": 28,
+              "max_count": 28,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          }
+        },
+        "en_abbrev": {
+          "G1": {
+            "hit_at_1": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G2": {
+            "hit_at_1": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G3": {
+            "hit_at_1": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G4": {
+            "hit_at_1": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 17,
+              "counts": [
+                17,
+                17,
+                17,
+                17,
+                17
+              ],
+              "mean_count": 17,
+              "min_count": 17,
+              "max_count": 17,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          }
+        },
+        "multi_doc": {
+          "G1": {
+            "hit_at_1": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G2": {
+            "hit_at_1": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G3": {
+            "hit_at_1": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          },
+          "G4": {
+            "hit_at_1": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_3": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            },
+            "hit_at_5": {
+              "denominator": 6,
+              "counts": [
+                6,
+                6,
+                6,
+                6,
+                6
+              ],
+              "mean_count": 6,
+              "min_count": 6,
+              "max_count": 6,
+              "spread_cases": 0,
+              "radius_cases": 0,
+              "mean": 1.0,
+              "min": 1.0,
+              "max": 1.0,
+              "radius": 0.0
+            }
+          }
+        }
+      },
+      "saved_cases": {
+        "G2 vs G1": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "G3 vs G2": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "G4 vs G1": [
+          [],
+          [],
+          [
+            "N02_02"
+          ],
+          [],
+          []
+        ]
+      },
+      "g3_candidate_sources": {
+        "original": [
+          455,
+          455,
+          455,
+          455,
+          455
+        ],
+        "terminology": [
+          455,
+          455,
+          455,
+          455,
+          455
+        ],
+        "hyde": [
+          455,
+          455,
+          455,
+          455,
+          455
+        ],
+        "step_back": [
+          455,
+          455,
+          455,
+          455,
+          455
+        ]
+      }
+    }
+  },
+  "longdoc_noise_reference": "noise-phase1",
+  "contrasts": {
+    "rag_longdoc_hard_v1": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 22,
+          "counts": [
+            -1,
+            -1,
+            -1,
+            -1,
+            -1
+          ],
+          "mean_count": -1,
+          "min_count": -1,
+          "max_count": -1,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": -0.045454545454545456,
+          "min": -0.045454545454545456,
+          "max": -0.045454545454545456,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "大于"
+        },
+        "hit_at_3": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.045454545454545456,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_5": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.045454545454545456,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_5": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 22,
+          "counts": [
+            1,
+            0,
+            1,
+            1,
+            1
+          ],
+          "mean_count": 0.8,
+          "min_count": 0,
+          "max_count": 1,
+          "spread_cases": 1,
+          "radius_cases": 1,
+          "mean": 0.03636363636363637,
+          "min": 0.0,
+          "max": 0.045454545454545456,
+          "radius": 0.045454545454545456,
+          "noise_floor": 0.045454545454545456,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_3": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.045454545454545456,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_5": {
+          "denominator": 22,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    },
+    "rag_retrieval_v1": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "mean_count": 0.2,
+          "min_count": 0,
+          "max_count": 1,
+          "spread_cases": 1,
+          "radius_cases": 1,
+          "mean": 0.0024691358024691358,
+          "min": 0.0,
+          "max": 0.012345679012345678,
+          "radius": 0.012345679012345678,
+          "noise_floor": 0.012345679012345678,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_3": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 81,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    },
+    "concept": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 30,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    },
+    "colloquial": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          "mean_count": 0.2,
+          "min_count": 0,
+          "max_count": 1,
+          "spread_cases": 1,
+          "radius_cases": 1,
+          "mean": 0.0071428571428571435,
+          "min": 0.0,
+          "max": 0.03571428571428571,
+          "radius": 0.03571428571428571,
+          "noise_floor": 0.03571428571428571,
+          "noise_floor_cases": 1,
+          "versus_noise_floor": "小于"
+        },
+        "hit_at_3": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 28,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    },
+    "en_abbrev": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 17,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    },
+    "multi_doc": {
+      "G2 vs G1": {
+        "hit_at_1": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G3 vs G2": {
+        "hit_at_1": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      },
+      "G4 vs G1": {
+        "hit_at_1": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_3": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        },
+        "hit_at_5": {
+          "denominator": 6,
+          "counts": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "mean_count": 0,
+          "min_count": 0,
+          "max_count": 0,
+          "spread_cases": 0,
+          "radius_cases": 0,
+          "mean": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "radius": 0.0,
+          "noise_floor": 0.0,
+          "noise_floor_cases": 0,
+          "versus_noise_floor": "等于"
+        }
+      }
+    }
+  }
+}

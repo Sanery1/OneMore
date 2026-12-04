@@ -1,0 +1,101 @@
+{
+  "extends": "data/eval/suites/rag_longdoc_hard_v1.json",
+  "cases": [
+    {
+      "case_id": "LH_NEG04",
+      "query": "2025 版 HYROX 单人公开组推雪橇项目，官方雪橇连配重一共是多少公斤？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的赛事规则及器材规格"
+    },
+    {
+      "case_id": "LH_NEG05",
+      "query": "World Athletics 2025 版公路跑鞋规则对中底厚度的上限是多少毫米？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的赛事鞋规"
+    },
+    {
+      "case_id": "LH_NEG06",
+      "query": "用 Apple Watch 的训练负荷评分记录杠铃训练时，手动给的主观用力分数最多可以填几分？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的设备软件评分规则"
+    },
+    {
+      "case_id": "LH_NEG07",
+      "query": "爬坡骑行时，用 Garmin ClimbPro 的坡度颜色判断坡度，紫色从百分之几开始？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的设备软件颜色阈值"
+    },
+    {
+      "case_id": "LH_NEG08",
+      "query": "2025 年杭州城市定向赛双人组的打卡站点一共有几个，漏一个会扣多少分钟？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的本地赛事流程及罚则"
+    },
+    {
+      "case_id": "LH_NEG09",
+      "query": "IFSC 速度攀岩比赛计时系统允许的起跑反应时间最短是多少毫秒？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的赛事计时规则"
+    },
+    {
+      "case_id": "LH_NEG10",
+      "query": "2025 年 CrossFit Open 25.2 的女子 Rx 引体向上、双摇和推举按什么次数顺序完成？",
+      "topic": "training",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定届次赛事动作及次数"
+    },
+    {
+      "case_id": "LH_NEG11",
+      "query": "国家标准 GB 28050—2025 对预包装蛋白棒营养标签上糖项目的强制标示从哪天生效？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定版本食品标签法规及生效日"
+    },
+    {
+      "case_id": "LH_NEG12",
+      "query": "WADA 2025 年监控清单里咖啡因属于比赛内监控还是赛外也监控？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定年份竞赛监管清单"
+    },
+    {
+      "case_id": "LH_NEG13",
+      "query": "2025 版澳大利亚运动学院补剂框架把酸樱桃浓缩汁放进了 A、B、C 还是 D 组？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定版本补剂分类"
+    },
+    {
+      "case_id": "LH_NEG14",
+      "query": "欧盟 2025 年批准在运动饮料中添加的某些甜味剂里，甜菊糖苷 E960d 的最大使用量是多少？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定年份添加剂法规及上限"
+    },
+    {
+      "case_id": "LH_NEG15",
+      "query": "某品牌 Maurten Gel 160 在 2025 年柏林马拉松的官方补给站分别安排在第几公里？",
+      "topic": "nutrition",
+      "query_type": "negative",
+      "is_negative": true,
+      "notes": "教材未覆盖的指定赛事届次的商业补给点"
+    }
+  ]
+}

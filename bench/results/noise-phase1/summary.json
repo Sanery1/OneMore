@@ -1,0 +1,330 @@
+{
+  "kind": "noise",
+  "command": "python -m bench.cli noise --repeat 5",
+  "run_id": "noise-phase1",
+  "commit": "6e05ea4",
+  "repeat": 5,
+  "started_at": "2026-12-04T15:54:00.282716+00:00",
+  "embedding_model": "BAAI/bge-m3",
+  "reranker_model": "qwen3-reranker-8b",
+  "reranker_instruction": "Given a fitness, exercise biomechanics, or sports nutrition query (including colloquial descriptions), retrieve the most relevant textbook passages that directly answer it.",
+  "reranker_max_doc_chars": 1600,
+  "rewrite_model": "deepseek-flash",
+  "frozen_manifest_sha256": "2076226900414fc859b014cc449f809efad88771fdb84b6d3785dec26f0e521f",
+  "suites": {
+    "rag_longdoc_hard_v1": "data/eval/suites/rag_longdoc_hard_v1.json"
+  },
+  "rewrite_request_timeout_seconds_for_new_cases": 45,
+  "completed_at": "2026-12-04T16:41:38.611595+00:00",
+  "datasets": {
+    "rag_longdoc_hard_v1": {
+      "groups": {
+        "qwen_raw_10": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              19,
+              19,
+              19,
+              19,
+              19
+            ],
+            "mean_count": 19,
+            "min_count": 19,
+            "max_count": 19,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.8636363636363636,
+            "min": 0.8636363636363636,
+            "max": 0.8636363636363636,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              22,
+              22,
+              22,
+              22,
+              22
+            ],
+            "mean_count": 22,
+            "min_count": 22,
+            "max_count": 22,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "qwen_rewrite_online": {
+          "hit_at_1": {
+            "denominator": 22,
+            "counts": [
+              20,
+              20,
+              20,
+              20,
+              20
+            ],
+            "mean_count": 20,
+            "min_count": 20,
+            "max_count": 20,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.9090909090909091,
+            "min": 0.9090909090909091,
+            "max": 0.9090909090909091,
+            "radius": 0.0
+          },
+          "hit_at_3": {
+            "denominator": 22,
+            "counts": [
+              21,
+              21,
+              20,
+              21,
+              20
+            ],
+            "mean_count": 20.6,
+            "min_count": 20,
+            "max_count": 21,
+            "spread_cases": 1,
+            "radius_cases": 1,
+            "mean": 0.9363636363636364,
+            "min": 0.9090909090909091,
+            "max": 0.9545454545454546,
+            "radius": 0.045454545454545456
+          },
+          "hit_at_5": {
+            "denominator": 22,
+            "counts": [
+              21,
+              21,
+              21,
+              21,
+              21
+            ],
+            "mean_count": 21,
+            "min_count": 21,
+            "max_count": 21,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 0.9545454545454546,
+            "min": 0.9545454545454546,
+            "max": 0.9545454545454546,
+            "radius": 0.0
+          }
+        }
+      },
+      "negative": {
+        "qwen_raw_10": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        },
+        "qwen_rewrite_online": {
+          "negative_rejected": {
+            "denominator": 3,
+            "counts": [
+              3,
+              3,
+              3,
+              3,
+              3
+            ],
+            "mean_count": 3,
+            "min_count": 3,
+            "max_count": 3,
+            "spread_cases": 0,
+            "radius_cases": 0,
+            "mean": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "radius": 0.0
+          }
+        }
+      },
+      "pool_sizes": {
+        "qwen_raw_10": [
+          {
+            "min": 8,
+            "max": 10
+          },
+          {
+            "min": 8,
+            "max": 10
+          },
+          {
+            "min": 8,
+            "max": 10
+          },
+          {
+            "min": 8,
+            "max": 10
+          },
+          {
+            "min": 8,
+            "max": 10
+          }
+        ],
+        "qwen_rewrite_online": [
+          {
+            "min": 9,
+            "max": 17
+          },
+          {
+            "min": 9,
+            "max": 17
+          },
+          {
+            "min": 9,
+            "max": 17
+          },
+          {
+            "min": 9,
+            "max": 17
+          },
+          {
+            "min": 9,
+            "max": 17
+          }
+        ]
+      },
+      "noise_floor_cases": {
+        "hit_at_1": 0,
+        "hit_at_3": 1,
+        "hit_at_5": 0
+      },
+      "variation_breakdown": {
+        "qwen_raw_10": {
+          "positive_cases_with_pool_changes": 11,
+          "positive_cases_with_rank_query_changes": 0,
+          "positive_cases_with_hit_flips": {
+            "hit_at_1": 0,
+            "hit_at_3": 0,
+            "hit_at_5": 0
+          },
+          "positive_cases_with_fixed_input_hit_flips": {
+            "hit_at_1": 0,
+            "hit_at_3": 0,
+            "hit_at_5": 0
+          }
+        },
+        "qwen_rewrite_online": {
+          "positive_cases_with_pool_changes": 22,
+          "positive_cases_with_rank_query_changes": 22,
+          "positive_cases_with_hit_flips": {
+            "hit_at_1": 0,
+            "hit_at_3": 1,
+            "hit_at_5": 0
+          },
+          "positive_cases_with_fixed_input_hit_flips": {
+            "hit_at_1": 0,
+            "hit_at_3": 0,
+            "hit_at_5": 0
+          }
+        }
+      }
+    }
+  },
+  "fixed_input_probe": {
+    "case_id": "LH_N01",
+    "same_scores": false,
+    "same_order": false,
+    "same_api_order": false,
+    "score_ranges": {
+      "0": {
+        "min": 0.9964063763618469,
+        "max": 0.9965165853500366,
+        "spread": 0.00011020898818969727
+      },
+      "1": {
+        "min": 0.9940890073776245,
+        "max": 0.9946150183677673,
+        "spread": 0.0005260109901428223
+      },
+      "2": {
+        "min": 0.9688562154769897,
+        "max": 0.9711290597915649,
+        "spread": 0.0022728443145751953
+      },
+      "4": {
+        "min": 0.917302668094635,
+        "max": 0.9196425676345825,
+        "spread": 0.0023398995399475098
+      },
+      "3": {
+        "min": 0.8438951373100281,
+        "max": 0.8499711751937866,
+        "spread": 0.006076037883758545
+      },
+      "8": {
+        "min": 0.2538610100746155,
+        "max": 0.2628418207168579,
+        "spread": 0.008980810642242432
+      },
+      "7": {
+        "min": 0.24944725632667542,
+        "max": 0.2538610100746155,
+        "spread": 0.0044137537479400635
+      },
+      "5": {
+        "min": 0.23370636999607086,
+        "max": 0.2422056347131729,
+        "spread": 0.00849926471710205
+      },
+      "6": {
+        "min": 0.07369627058506012,
+        "max": 0.07696083933115005,
+        "spread": 0.0032645687460899353
+      },
+      "9": {
+        "min": 0.0059110685251653194,
+        "max": 0.00628990214318037,
+        "spread": 0.0003788336180150509
+      }
+    },
+    "changed_rank_positions": [
+      6,
+      7
+    ]
+  }
+}

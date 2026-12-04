@@ -7,6 +7,8 @@ Commands:
   rescue-baseline   Archive local data/eval baseline JSONs into bench/results/baseline-<sha>/.
   ablate-key        Run the 3 key single-variable ablations (chunking / rewrite / rerank)
                     into bench/results/<timestamp>/ (runs freeze-check first).
+  noise             Repeat raw and online Qwen strategies and measure fixed-input score variation.
+  rewrite-decomp    Compare four rewrite controls on the long-doc and short-card suites.
   summary <dir>     Print Markdown summary table for a bench/results/<run>/ directory.
   diff <a> <b>      Print Markdown delta table between two bench/results/<run>/ directories.
 """
@@ -157,6 +159,14 @@ def verify_frozen_manifest(manifest_path: pathlib.Path = MANIFEST_PATH) -> Tuple
                 errors.append(
                     f"CORPUS HASH MISMATCH {rel}: expected {spec['sha256'][:12]}..., got {actual_hash[:12]}..."
                 )
+
+    if manifest_path == MANIFEST_PATH:
+        from bench.negative_extension import load_negative_extension
+
+        try:
+            load_negative_extension()
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid longdoc negative extension: {exc}")
 
     return len(errors) == 0, errors
 
@@ -392,29 +402,31 @@ class _PrebuiltChromaKB:
         self.provider = provider
         self.chunking_name = chunking_name
 
-        con = sqlite3.connect(chroma_dir / "chroma.sqlite3")
+        con = sqlite3.connect(f"{(chroma_dir / 'chroma.sqlite3').resolve().as_uri()}?mode=ro", uri=True)
         try:
             cur = con.cursor()
             seg_id = cur.execute("SELECT id FROM segments WHERE scope='VECTOR'").fetchone()[0]
             seg_dir = chroma_dir / seg_id
 
-            meta_pkl = pickle.loads((seg_dir / "index_metadata.pickle").read_bytes())
-            label_to_id: Dict[int, str] = {int(k): str(v) for k, v in meta_pkl["label_to_id"].items()}
-
-            hdr = (seg_dir / "header.bin").read_bytes()
-            _, _, cur_count, elem_size, label_off, data_off, *_ = struct.unpack_from("<QQQQQQiIQQQdQ", hdr, 4)
-            dim = (label_off - data_off) // 4
-            raw_d0 = (seg_dir / "data_level0.bin").read_bytes()
-
             vectors: Dict[str, Any] = {}
-            for i in range(cur_count):
-                base = i * elem_size
-                label = struct.unpack_from("<Q", raw_d0, base + label_off)[0]
-                eid = label_to_id.get(label)
-                if eid is not None:
-                    vec = array.array("f")
-                    vec.frombytes(raw_d0[base + data_off : base + data_off + dim * 4])
-                    vectors[eid] = vec
+            # Small Chroma collections may keep every vector in the SQLite queue.
+            if (seg_dir / "index_metadata.pickle").exists():
+                meta_pkl = pickle.loads((seg_dir / "index_metadata.pickle").read_bytes())
+                label_to_id: Dict[int, str] = {int(k): str(v) for k, v in meta_pkl["label_to_id"].items()}
+
+                hdr = (seg_dir / "header.bin").read_bytes()
+                _, _, cur_count, elem_size, label_off, data_off, *_ = struct.unpack_from("<QQQQQQiIQQQdQ", hdr, 4)
+                dim = (label_off - data_off) // 4
+                raw_d0 = (seg_dir / "data_level0.bin").read_bytes()
+
+                for i in range(cur_count):
+                    base = i * elem_size
+                    label = struct.unpack_from("<Q", raw_d0, base + label_off)[0]
+                    eid = label_to_id.get(label)
+                    if eid is not None:
+                        vec = array.array("f")
+                        vec.frombytes(raw_d0[base + data_off : base + data_off + dim * 4])
+                        vectors[eid] = vec
 
             for eid, blob in cur.execute(
                 "SELECT id, vector FROM embeddings_queue WHERE vector IS NOT NULL ORDER BY seq_id ASC"
@@ -425,6 +437,8 @@ class _PrebuiltChromaKB:
 
             # Load documents and metadata per embedding_id
             id_map = {int(row_id): str(eid) for row_id, eid in cur.execute("SELECT id, embedding_id FROM embeddings").fetchall()}
+            if missing := set(id_map.values()) - vectors.keys():
+                raise ValueError(f"Missing vectors in {chroma_dir.name}: {len(missing)}")
             docs_meta: Dict[str, Dict[str, Any]] = {eid: {} for eid in id_map.values()}
             for row_id, key, s_val, i_val, f_val in cur.execute(
                 "SELECT id, key, string_value, int_value, float_value FROM embedding_metadata"
@@ -440,9 +454,7 @@ class _PrebuiltChromaKB:
         self._rows: List[Tuple[str, Any, str, Dict[str, Any]]] = []
         self._by_parent: Dict[str, List[Dict[str, Any]]] = {}
         for eid, meta in docs_meta.items():
-            vec = vectors.get(eid)
-            if vec is None:
-                continue
+            vec = vectors[eid]
             # L2 normalize for exact cosine dot product
             norm = math.sqrt(sum(x * x for x in vec))
             if norm > 0 and abs(norm - 1.0) > 1e-4:
@@ -492,12 +504,17 @@ class _PrebuiltChromaKB:
             })
         return out
 
-    def search_with_vec(self, q_vec: Sequence[float], top_k: int = 5, topic: Optional[str] = None) -> List[Dict[str, Any]]:
+    def search_with_vec(
+        self, q_vec: Sequence[float], top_k: int = 5, topic: Optional[str] = None,
+        *, exhaustive_parents: bool = False,
+    ) -> List[Dict[str, Any]]:
         import heapq
         from tooling.chunking import expand_parent_chunks
 
         is_pc = self.chunking_name == "parent_child"
-        if is_pc:
+        if is_pc and exhaustive_parents:
+            n_results = len(self._rows)
+        elif is_pc:
             raw_limit = min(20, max(top_k * 3, top_k + 6)) if top_k <= 10 else max(top_k * 3, top_k + 10)
             n_results = min(len(self._rows), raw_limit)
         else:
@@ -573,6 +590,7 @@ async def _run_key_ablations(
         _dedupe_docs,
         compute_ranking_metrics,
         load_rag_suite,
+        saved_case_ids,
     )
     from evaluation.rerankers import (
         BaseReranker,
@@ -703,8 +721,10 @@ async def _run_key_ablations(
             persp_map[cid] = persp
         return _agg(rows_out), pools, persp_map
 
+    reranked_cases: Dict[str, List[Dict[str, Any]]] = {}
+
     async def _eval_reranker(
-        rr: BaseReranker, pools: Dict[str, List[Dict[str, Any]]]
+        rr: BaseReranker, pools: Dict[str, List[Dict[str, Any]]], *, strategy_key: str = ""
     ) -> Dict[str, Any]:
         rows_out: List[Dict[str, Any]] = []
         err_cnt = 0
@@ -714,17 +734,25 @@ async def _run_key_ablations(
                 pool = pools.get(c.case_id, [])
                 rr_res = await rr.rerank(c.query, pool, top_k=top_k)
                 m = compute_ranking_metrics(rr_res.docs, c, top_k=top_k)
-                return {
+                row = {
                     "case_id": c.case_id, "is_negative": c.is_negative, "metrics": m,
                     "latency_ms": rr_res.latency_ms, "cost_usd": rr_res.estimated_cost_usd,
                     "input_tokens": rr_res.input_tokens, "output_tokens": rr_res.output_tokens,
-                }, (0 if rr_res.reranked else 1)
+                }
+                if strategy_key:
+                    row["top_docs"] = [
+                        {k: doc.get(k) for k in ("document_id", "parent_id", "chunk", "title", "rerank_score")}
+                        for doc in rr_res.docs[:3]
+                    ]
+                return row, (0 if rr_res.reranked else 1)
 
         for rec, e in await asyncio.gather(*[_one(c) for c in cases]):
             rows_out.append(rec)
             err_cnt += e
         agg = _agg(rows_out)
         agg["error_count"] = err_cnt
+        if strategy_key and not err_cnt:
+            reranked_cases[strategy_key] = rows_out
         return agg
 
     # ── 1. Chunking ladder ───────────────────────────────────────────────────
@@ -787,12 +815,14 @@ async def _run_key_ablations(
     try:
         _add_row("E_bge_on_raw", await _eval_reranker(bge_rr, raw10_pool))
         if qwen_rr is not None:
-            _add_row("E_qwen_on_raw", await _eval_reranker(qwen_rr, raw10_pool))
+            _add_row("E_qwen_on_raw", await _eval_reranker(qwen_rr, raw10_pool, strategy_key="E_qwen_on_raw"))
 
         _add_row("E_bge_rerank", await _eval_reranker(bge_rr, f1_pool))
         if qwen_rr is not None:
             _add_row("E_qwen_rerank", await _eval_reranker(qwen_rr, f1_pool))
-            _add_row("E_qwen_term_single", await _eval_reranker(_SingleConcatReranker(qwen_rr), f1_pool))
+            _add_row("E_qwen_term_single", await _eval_reranker(
+                _SingleConcatReranker(qwen_rr), f1_pool, strategy_key="E_qwen_term_single"
+            ))
             qwen_dual = QueryAugmentedReranker(
                 qwen_rr, query_augment_fn=term_by_query.get, orig_weight=0.40, name="qwen_dual", owns_inner=False
             )
@@ -802,6 +832,22 @@ async def _run_key_ablations(
         if qwen_rr is not None:
             await qwen_rr.aclose()
         bge_provider.close()
+
+    saved_cases = None
+    if len(reranked_cases) == 2:
+        before = reranked_cases["E_qwen_on_raw"]
+        after = reranked_cases["E_qwen_term_single"]
+        recovered = set(saved_case_ids(before, after))
+        saved_cases = [
+            {
+                "case_id": case.case_id, "query": case.query,
+                "before_metrics": raw["metrics"], "after_metrics": online["metrics"],
+                "before_top_docs": raw["top_docs"], "after_top_docs": online["top_docs"],
+                "perspectives": hetero_perspectives[case.case_id],
+            }
+            for case, raw, online in zip(cases, before, after, strict=True)
+            if case.case_id in recovered
+        ]
 
     return {
         "schema_version": "2.0",
@@ -820,6 +866,7 @@ async def _run_key_ablations(
                 "top_k": top_k,
                 "recall_k": recall_k,
                 "strategies": strategy_rows,
+                "saved_cases": saved_cases,
             }
         },
     }
@@ -904,6 +951,7 @@ async def _run_mechanism_dataset(
         _dedupe_docs,
         _percentile,
         compute_ranking_metrics,
+        dedupe_parent_candidates,
         load_rag_suite,
     )
     from evaluation.rerankers import BaseReranker, RerankResult
@@ -982,7 +1030,7 @@ async def _run_mechanism_dataset(
     rewrite_tokens: Dict[str, Tuple[int, int]] = {}
     term_by_query: Dict[str, str] = {}
 
-    async def _run_rw_one(c: Any) -> Tuple[str, float, List[Dict[str, Any]], int, int, str]:
+    async def _run_rw_one(c: Any) -> Tuple[str, float, List[Dict[str, Any]], List[Dict[str, Any]], int, int, str]:
         async with sem:
             t0 = time.monotonic()
             res = await execute_query_rewrite(
@@ -999,14 +1047,18 @@ async def _run_mechanism_dataset(
             )
             extra_qs = [q for q in res.sub_queries if q.strip() and q.strip() != c.query.strip()]
             extra_lists = await asyncio.gather(*[kb.search_async(q, top_k=5, topic=c.topic) for q in extra_qs]) if extra_qs else []
-            merged = _dedupe_docs([raw_pools[5][c.case_id]] + list(extra_lists))
+            recall_lists = [raw_pools[5][c.case_id], *extra_lists]
+            merged = _dedupe_docs(recall_lists)
+            by_score = sorted((doc for docs in recall_lists for doc in docs), key=lambda doc: -doc["score"])
+            budget_pool = dedupe_parent_candidates([*by_score, *raw_pools[10][c.case_id]])[:10]
+            budget_pool.sort(key=lambda doc: -doc["score"])
             ms = (time.monotonic() - t0) * 1000.0
             term = str((res.perspectives or {}).get("terminology") or "").strip()
-            return c.case_id, ms, merged, res.input_tokens, res.output_tokens, term
+            return c.case_id, ms, merged, budget_pool, res.input_tokens, res.output_tokens, term
 
-    for cid, ms, merged, in_tok, out_tok, term in await asyncio.gather(*[_run_rw_one(c) for c in cases]):
+    for cid, ms, merged, budget_pool, in_tok, out_tok, term in await asyncio.gather(*[_run_rw_one(c) for c in cases]):
         rewrite_full_pool[cid] = merged
-        rewrite_10_pool[cid] = merged[:10]
+        rewrite_10_pool[cid] = budget_pool
         rewrite_ms[cid] = ms
         rewrite_tokens[cid] = (in_tok, out_tok)
         case_obj = next(c for c in cases if c.case_id == cid)
@@ -1437,6 +1489,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_mech.add_argument("--concurrency", type=int, default=4)
     p_mech.add_argument("--seed", type=int, default=42)
 
+    for name, help_text in (
+        ("noise", "Repeat the raw and online rewrite strategies and probe fixed-input Qwen scores"),
+        ("rewrite-decomp", "Repeat the four rewrite controls on the hard long-doc and short-card suites"),
+    ):
+        experiment = sub.add_parser(name, help=help_text)
+        experiment.add_argument("--repeat", type=int, default=1)
+        experiment.add_argument("--resume", metavar="RUN_ID", help="Continue an incomplete results directory")
+
     p_sum = sub.add_parser("summary", help="Print Markdown summary for a run directory")
     p_sum.add_argument("run_dir")
 
@@ -1467,6 +1527,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if args.cmd == "mechanism-bench":
         cmd_mechanism_bench(tag=args.tag, concurrency=args.concurrency, seed=args.seed)
+        return 0
+    if args.cmd in {"noise", "rewrite-decomp"}:
+        if args.repeat < 1:
+            parser.error("--repeat must be >= 1")
+        from bench.rewrite_experiments import run_experiment
+
+        try:
+            run_experiment(args.cmd, args.repeat, args.resume)
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(f"Experiment failed: {exc}", file=sys.stderr)
+            return 1
         return 0
     if args.cmd == "summary":
         cmd_summary(args.run_dir)

@@ -4,7 +4,7 @@ FitQNA 是基于多 Agent 协同、Memory V2 与 SOTA RAG 架构构建的健身�
 
 产品名称已统一为 FitQNA。为兼容现有配置与数据，目录名、`ECHOMIND_*` 环境变量、Docker 服务/卷和 MCP 资源 URI 保留原技术标识；下文命令继续使用这些实际名称。
 
-本仓库是 **Python 后端**，使用 FastAPI 提供 HTTP API、白皮书级可观测性/评测可视化大屏（`/dashboard*`）与标准 MCP 服务端。配套 Web 前端和 Java 后端位于独立项目中；只运行本仓库即可通过 Swagger、可视化大屏或 HTTP 客户端完整使用。
+本仓库是 **Python 后端**，使用 FastAPI 提供 HTTP API 与标准 MCP 服务端。配套 Web 前端和 Java 后端位于独立项目中；只运行本仓库即可通过 Swagger 或 HTTP 客户端完整使用。
 
 个人术后、严重伤情的具体评估请求，以及已约定的安全红线和主动人工请求，会生成核验原因和摘要交接；普通伤病科普、健身政策与范围外请求不会仅凭关键词升级。
 
@@ -17,8 +17,7 @@ FitQNA 是基于多 Agent 协同、Memory V2 与 SOTA RAG 架构构建的健身�
 - [配置说明](#configuration)
 - [在线 Embedding 配置](#intent-embedding-setup)
 - [对话与知识库使用](#usage)
-- [MCP 外部数据接入](#mcp)
-- [Skills 业务规则](#skills)
+- [MCP](#mcp)
 - [评测与监控](#evaluation)
 - [本地开发与测试](#development)
 - [部署与数据管理](#deployment)
@@ -35,10 +34,9 @@ FitQNA 是基于多 Agent 协同、Memory V2 与 SOTA RAG 架构构建的健身�
 | 主辅 Agent 路由与合成 | 在 General、Training、Nutrition、Escalation 之间动态路由；跨领域问题并行执行主辅 Agent，经关思考优化的 `ResponseComposer` 统一去重合成。 |
 | SOTA RAG 检索链路 | 全栈统一 `BAAI/bge-m3`（1024 维）+ 无冗余 `parent_child` 父子分块（Sibling Stitching，存储省 77.7%）+ 四路三视角异构改写（原句/术语化/HyDE/Step-Back）+ 百度千帆 `Qwen3-Reranker-8B` 术语拼接精排与 3 级容灾降级链。 |
 | Memory V2 分层记忆 | PostgreSQL + pgvector 作为个人长期记忆唯一权威主库（按角色最小权限投影），Redis 负责会话锁、幂等回执与热缓存，Outbox 异步慢路径维护摘要与画像；开发环境缺省自动回退内存存储。 |
-| 标准 MCP 与本地计算 | 通过官方 `mcp==1.26.0` SDK 暴露本地知识库并支持接入外部 MCP；内置 8 个零幻觉确定性健身/营养计算工具。 |
-| 动态 Skills | 从 `skills/<名称>/SKILL.md` 加载业务规范，按 Agent 和关键词动态注入提示词，支持运行时热重载。 |
-| 全链路可观测性 | 嵌套 `RequestTrace` / `Span`（支持多并发与双 Agent 并行隔离）、结构化 JSONL 落盘与白皮书风 Trace 瀑布流网页（`/dashboard`）。 |
-| 多轨道评测体系 | 独立 RAG 三阶段评测（`cli rag`）、Before vs After 消融闭环（`cli ablate`）、Judge v2 多模型陪审团 + 4 层容灾 + `fitqna-rubric-v3.0` 端到端回归（`cli e2e`），配套 4 套在线/离线可视化大屏。 |
+| 标准 MCP 与本地计算 | 通过官方 `mcp==1.26.0` SDK 暴露本地知识库；内置 8 个零幻觉确定性健身/营养计算工具。 |
+| 全链路可观测性 | 嵌套 `RequestTrace` / `Span`（支持多并发与双 Agent 并行隔离）、结构化 JSONL 落盘。 |
+| 多轨道评测体系 | Judge v2 多模型陪审团 + 4 层容灾 + `fitqna-rubric-v3.0` 端到端回归（`cli e2e`）。 |
 
 ### 一条消息如何处理
 
@@ -63,7 +61,7 @@ POST /chat：鉴权、会话锁、重复请求回执检查
   `-- 主辅 Agent 并行 -------------------> 合成回复
              |
              |  Agent 执行期间可按需调用：
-             |  共享 RAG 工具 / 角色工具 / 获准的外部 MCP 工具
+             |  共享 RAG 工具 / 角色工具
              v
 记录路由结果和工具轨迹
              |
@@ -149,10 +147,6 @@ docker compose logs -f echomind
 |---|---|---|
 | Swagger | `http://localhost:8000/docs` | 查看接口、填写请求并执行 |
 | 健康检查 | `http://localhost:8000/health` | 确认应用已完成初始化 |
-| Trace 瀑布流大屏 | `http://localhost:8000/dashboard` | 实时查看每次请求的意图切分、门控、改写、重排与耗时瀑布流 |
-| 端到端评测大屏 | `http://localhost:8000/dashboard/eval` | 查看 Judge v2 陪审团评测总览、Rubric 热力矩阵与人机校准 |
-| RAG 三阶段大屏 | `http://localhost:8000/dashboard/rag` | 查看裸向量 → 改写 → 重排三阶段漏斗与错题归因 |
-| 消融对比大屏 | `http://localhost:8000/dashboard/ablation` | 查看 Before vs After Embedding / 分片 / 改写 / 重排多策略对比 |
 | Prometheus | `http://localhost:9090` | 查询监控指标 |
 
 健康检查成功后，在 Swagger 中执行一次 `POST /chat`，确认模型也能正常调用。`/health` 不验证模型 Key、额度或模型名称。
@@ -210,10 +204,6 @@ docker compose --env-file ../EchoMind/.env up -d --build
 | `LOG_LEVEL` | 日志级别，默认 `INFO`。 |
 | `INTENT_EMBEDDING_PROVIDER` | `auto`、`local` 或 `siliconflow`，默认 `auto`，见下一节。 |
 | `SILICONFLOW_API_KEY` | 可选，在线意图向量使用的独立 Key。 |
-| `MCP_EXTERNAL_ENABLED` | 默认 `true`；设为 `false` 关闭外部 MCP 客户端。 |
-| `MCP_SERVERS_CONFIG` | 外部 MCP 配置文件路径，默认 `config/mcp_servers.json`。 |
-| `ECHOMIND_SKILLS_DIR` | Skills 根目录；Compose 挂载为 `/app/skills`。 |
-| `ECHOMIND_SKILLS_MAX_PROMPT_CHARS` | Skills 注入字符预算，默认 5000。 |
 | `ECHOMIND_ENV` | 鉴权部署模式，默认 `development`；`production` 必须配置访问 Token。 |
 | `ECHOMIND_API_TOKENS` | 访问 Token 与用户、角色的 JSON 映射，见部署章节。 |
 
@@ -342,7 +332,7 @@ docker compose up -d --force-recreate echomind
 
 聊天总超时为 50 秒。同一会话串行处理，不同会话可并行；用户和助手消息一起写入 Redis。后台记忆压缩与画像更新不阻塞回复返回。
 
-失败回执不会写入正常对话历史。可安全重试的失败在复用原 ID 时重新执行；成功和部分成功的回执直接返回。可能修改数据的工具执行前会保存不可重放标记，超时或连接中断后需要先核验业务结果，避免重复操作。自定义副作用工具必须将 `AgentToolSpec.retry_safe` 设置为 `false`；外部 MCP 工具按配置和只读声明确定。
+失败回执不会写入正常对话历史。可安全重试的失败在复用原 ID 时重新执行；成功和部分成功的回执直接返回。可能修改数据的工具执行前会保存不可重放标记，超时或连接中断后需要先核验业务结果，避免重复操作。自定义副作用工具必须将 `AgentToolSpec.retry_safe` 设置为 `false`。
 
 会话继承明确表达的目标、动作、器械、经验、食物与补剂名称。纠正信息覆盖旧值，换人或新话题清除旧条件；相关训练背景可带入营养追问。字段来源可追踪，用户自述不作为诊断结论。
 
@@ -386,25 +376,7 @@ docker compose up -d --force-recreate echomind
 
 <a id="mcp"></a>
 
-## MCP 外部数据接入
-
-项目使用官方 `mcp==1.26.0` Python SDK，支持 Streamable HTTP 和 stdio 客户端。连接、工具发现及调用由 `tooling/mcp_client.py` 管理，工具执行继续经过缓存、超时、熔断和参数校验。
-
-### 默认外部服务
-
-`config/mcp_servers.json` 当前为 `{"servers": []}`，已移除不属于健身业务的 Microsoft Learn 默认连接。原 MCP 客户端、服务端、只读白名单与调试接口继续保留；本轮没有新增外部健身服务。
-
-配置后通过 `GET /integrations/mcp` 查看连接状态，通过 `POST /integrations/mcp/call` 调试已允许的工具；轨迹中的 `source=external_mcp`、`mcp_server`、`mcp_tool` 用于确认实际调用。
-
-### 配置其他服务
-
-- HTTP 服务填写 `name`、`url`、工具白名单和允许使用的 Agent。
-- 需要认证时，通过 `headers_env` 将请求头映射到服务端环境变量，例如 `{"Authorization":"PRIVATE_MCP_AUTH_HEADER"}`；该变量的值填写完整的 `Bearer ...`。
-- stdio 服务使用 `transport: "stdio"`、`command`、`args`，所需可执行程序必须存在于应用运行环境；附加环境变量通过 `env_vars` 显式配置。
-- `read_only=true` 时，工具还必须声明只读且未声明破坏性操作；缺少相应声明的工具不会开放。
-- 配置文件已只读挂载进容器。只修改 JSON 后可 `docker compose restart echomind`；同时修改环境变量时应重新创建容器。
-
-外部服务只收到调用参数，不自动收到聊天历史、画像或模型 Key。连接失败会标记断开并重试，本地工具仍可使用。返回内容超出上限会标记 `truncated=true`，预览不能当成完整原文。
+## MCP
 
 ### 让其他 MCP 客户端访问 FitQNA
 
@@ -413,23 +385,7 @@ docker compose up -d --force-recreate echomind
 - 工具：`search_local_knowledge(query, top_k)`。
 - 资源：`echomind://knowledge/stats`。
 
-这是标准 MCP 入口；`/integrations/mcp/*` 是外部客户端的 REST 调试接口。使用自定义域名时配置 `MCP_ALLOWED_HOSTS`，涉及浏览器来源时配置 `MCP_ALLOWED_ORIGINS`；启用接口鉴权后，MCP 客户端也需要发送访问 Token。
-
-<a id="skills"></a>
-
-## Skills 业务规则
-
-内置通用健身、训练指导和运动营养三类规则，位于 `skills/<名称>/SKILL.md`。修改业务处理步骤、升级条件或回复约束时，可直接编辑对应文件。
-
-```bash
-# 重新加载规则
-curl -X POST http://localhost:8000/skills/reload
-
-# 查看加载结果与解析错误
-curl http://localhost:8000/skills
-```
-
-规则通过 Agent 类型和关键词匹配后注入，受字符预算限制；把关键约束放在前面。文件格式与字段说明见 [Skills 使用说明](skills/README.md)。Skills 用于处理规范，带来源与适用范围的健身知识更适合放入知识库。
+这是标准 MCP 入口。使用自定义域名时配置 `MCP_ALLOWED_HOSTS`，涉及浏览器来源时配置 `MCP_ALLOWED_ORIGINS`；启用接口鉴权后，MCP 客户端也需要发送访问 Token。
 
 <a id="evaluation"></a>
 
@@ -498,27 +454,17 @@ queued -> running -> completed
 
 评测 Agent 不获得可能修改数据的工具。生产部署的知识库和记忆服务连接失败时中止启动；新空库需要管理员导入实际业务文档。
 
-### 在线监控、Trace 与白皮书可视化大屏
+### 在线监控、Trace
 
 | 接口 | 用途 |
 |---|---|
-| `GET /dashboard` | 白皮书风实时 Trace 瀑布流大屏（意图切分、检索门控、改写、重排、耗时与 Token 下钻）。 |
-| `GET /dashboard/eval` | 端到端 Judge v2 评测大屏（安全红线、陪审团健康度、Rubric 热力矩阵与人机校准）。 |
-| `GET /dashboard/rag` | 独立 RAG 三阶段评测大屏（裸向量 → 改写 → 三方重排选型）。 |
-| `GET /dashboard/ablation` | Step 4 / 4.5 Before vs After 多策略消融对比大屏。 |
 | `GET /trace/full` | 返回完整嵌套 `RequestTrace` JSON（支持线上 `/chat` 与离线评测隔离）。 |
 | `GET /trace/tool/{request_id}` / `GET /trace/tools` | 查看路由和工具轨迹。 |
-| `GET /monitor` / `GET /metrics` | 在线运行统计与 Prometheus 指标（抓取配置在 `config/prometheus.yml`）。 |
+| `GET /metrics` | Prometheus 指标（抓取配置在 `config/prometheus.yml`）。 |
 
 离线评测命令行入口（`python -m evaluation.cli`）：
 
 ```bash
-# 独立 RAG 三阶段与重排横评
-python -m evaluation.cli rag --suite data/eval/suites/rag_retrieval_v1.json --rerankers llm,rerank
-
-# Step 4 / 4.5 Before vs After 消融闭环
-python -m evaluation.cli ablate --datasets short_lite,longdoc_hard --include-sota-rerank
-
 # 端到端 Judge v2（fitqna-rubric-v3.0 多模型陪审团 + 4 层容灾）全量回归
 python -m evaluation.cli e2e --concurrency 2
 
@@ -526,11 +472,8 @@ python -m evaluation.cli e2e --concurrency 2
 python -m evaluation.cli calibrate-anchors
 ```
 
-监控降权使用最近 300 秒、最多 50 次已完成调用，至少 5 个样本参与计算。专业 Agent 达到降权条件后进入冷却，默认 60 秒；之后通过一次恢复探测决定恢复还是继续冷却。可用 `ECHOMIND_MONITOR_COOLDOWN_SECONDS` 调整冷却时间。
 
 聊天轨迹脱敏后存入 Redis，保留 7 天，最近列表最多 200 条；专业 Agent 失败回退时保留两次尝试的工具轨迹及回退事件。
-
-`agent_latency_ms` 使用毫秒桶，`chat_latency_ms` 按 HTTP 状态码记录请求总耗时；将 `PROMETHEUS_PORT` 设为 0 可关闭独立指标端口，`/metrics` 仍提供业务指标。
 
 <a id="development"></a>
 
@@ -583,7 +526,7 @@ docker compose exec -T echomind python tests/verify_request_concurrency.py
 docker compose exec -T echomind python tests/verify_chat_atomic.py
 ```
 
-集成检查使用临时测试数据并清理。单元测试通过不代表模型平台鉴权成功，部署后仍需验证真实 `/chat`；在线 Embedding 和外部 MCP 分别按前文确认调用来源和工具结果。
+集成检查使用临时测试数据并清理。单元测试通过不代表模型平台鉴权成功，部署后仍需验证真实 `/chat`；在线 Embedding 按前文确认调用来源。
 
 <a id="deployment"></a>
 
@@ -604,8 +547,8 @@ ECHOMIND_API_TOKENS='{"替换为至少24字符的随机用户Token":{"user_id":"
 Authorization: Bearer <FitQNA访问Token>
 ```
 
-- 普通用户可访问聊天、共享知识查询、Skills 列表和本地 MCP；聊天身份来自 Token 中的 `user_id`。
-- 管理员可访问评测、轨迹、知识库写入、监控、集成调试等接口。
+- 普通用户可访问聊天、共享知识查询和本地 MCP；聊天身份来自 Token 中的 `user_id`。
+- 管理员可访问评测、轨迹、知识库写入、监控等接口。
 - `/health` 无需认证；启用鉴权后不公开 Agent 明细。
 - 配套前端在连接设置填写 Python API 访问 Token，仅保存在当前页面内存，刷新后需要重新填写。
 
@@ -622,7 +565,6 @@ Authorization: Bearer <FitQNA访问Token>
 | 公共健身知识库向量（1024 维 `fitness_knowledge_bge_m3_v2`） | ChromaDB 命名卷 `chromadb-data`。 |
 | ChromaDB 本地降级数据 | 项目 `data/chroma/` 挂载到 `/app/data/chroma`。 |
 | 嵌套 Trace 与评测报告/基线 | 项目 `data/traces/` 与 `data/eval/`。 |
-| Skills 与 MCP 配置 | 项目 `skills/` 和 `config/mcp_servers.json`。 |
 | Prometheus 时序数据 | 命名卷 `prometheus-data`。 |
 
 常用管理命令：
@@ -658,7 +600,6 @@ docker compose down
 | Embedding 返回 `http_401` / `http_403` | 检查是否使用硅基流动 Key，以及账号对当前模型的权限。 |
 | Embedding 返回 `http_429`、超时或 `ValueError` | 分别检查限流、网络、响应向量格式；服务会本地降级。等待冷却和缓存过期后，用新问题验证。 |
 | 知识库导入成功但召回异常 | 先检查片段数并独立调用 `/search`；核对文档内容、文档身份及实际连接的 ChromaDB 地址。 |
-| MCP 工具没有出现 | 查看 `/integrations/mcp`、网络和白名单；核对 Agent 范围及只读声明。修改配置后重启应用。 |
 | 评测只有任务 ID，没有分数 | 使用 `/eval/jobs/{job_id}` 轮询，在任务完成后读取 `result`。 |
 | 评测失败较多 | 查看 `judge_error_type`、`judge_stop_reason`、`judge_attempts`；区分鉴权、超时、截断、JSON 格式和评分字段错误。 |
 | 评测任务返回 404 / 提交返回 429 | 分别表示任务不存在或已过期、未完成队列已满；重启会清空任务状态，避免重复提交堆积。 |
@@ -670,13 +611,12 @@ docker compose down
 ## 项目结构与核心文档
 
 ```text
-api/main.py                     HTTP API、应用初始化、大屏路由与 CLI 入口
+api/main.py                     HTTP API、应用初始化、CLI 入口
 agents/agent_orchestrator.py    多 Agent 路由、并行协作、检索门控与 ResponseComposer 合成
 agents/tools.py                 Agent 共享 RAG 与本地健身计算工具封装
 core/intent_recognizer.py       三路意图识别、子问题切分与边界 Few-shot 锚点
 core/intent_embedding.py        意图在线向量、本地降级与模板缓存
 core/embeddings.py              全栈统一 RAG EmbeddingProvider（BGE-M3 1024 维 + 本地兜底）
-core/skill_loader.py            Skills 动态加载、匹配与热重载
 core/access.py                  API 身份与角色校验
 memory/                         Memory V2（PostgreSQL + pgvector 主库、Redis 缓存与 Outbox 慢路径）
 tooling/                        工具框架与 RAG 管线
@@ -685,17 +625,13 @@ tooling/                        工具框架与 RAG 管线
   chunking.py                   4 种可插拔分片器（含无冗余 parent_child Sibling Stitching）
   query_rewrite.py              四路三视角异构改写（原句 / 术语化 / HyDE / Step-Back）
   ingest_longdocs.py            专业长文档一键自动切片与按 topic 入库 CLI
-  mcp_client.py / mcp_server.py 标准 MCP 客户端与服务端
-monitor/                        全链路可观测性与性能监控
+  mcp_server.py                标准 MCP 服务端
+monitor/                        全链路可观测性
   tracing.py                    嵌套 RequestTrace / Span、并发隔离与 JSONL 存储
-  performance_monitor.py        运行统计、降权恢复与 Prometheus 指标
-evaluation/                     多轨道评测与白皮书大屏
-  cli.py                        统一评测 CLI（rag / longdoc-ingest / ablate / e2e / calibrate-*）
-  rag_evaluator.py / rerankers.py  独立 RAG 三阶段评测与 SOTA 重排横评
-  step4_experiments.py          Before vs After 全量消融实验引擎
+evaluation/                     多轨道评测
+  cli.py                        统一评测 CLI（longdoc-ingest / e2e / calibrate-*）
   evaluator.py / judge_v2.py / rubrics.py  端到端 Judge v2 多模型陪审团 + 4 层容灾 + Rubric v3.0
-  dashboard.py / *_dashboard.py 4 套白皮书级在线/离线 HTML 可视化大屏
-config/                         MCP、Nginx、Prometheus 配置
+config/                         Nginx、Prometheus 配置
 skills/                         业务处理规范（general / training / nutrition）
 docs/                           核心架构与实施方案文档（Memory V2 / 评测与可观测性 / 计算工具 / ADR）
 data/eval/suites/               全部版本化评测金标题集（E2E 57组 / RAG短集91+33 / 长文档+Hard Set / Judge负样本锚点）
@@ -710,5 +646,4 @@ docker-compose.yml              后端及全套依赖部署
 | [Memory V2 架构设计](docs/memory-v2-design.md) | PostgreSQL + pgvector 长期记忆主库、角色最小权限投影与 Outbox 慢路径设计。 |
 | [健身计算工具接入计划](docs/健身计算工具接入计划.md) | 8 个零幻觉本地健身/营养计算工具的接口与校验规范。 |
 | [架构决策记录（ADR）](docs/adr/) | 角色分工、共享知识库、处理复用与 Memory V2 决策留档。 |
-| [Skills 使用说明](skills/README.md) | 自定义业务规则的格式与热重载说明。 |
 | [术语表](GLOSSARY.md) | 项目统一核心术语定义。 |

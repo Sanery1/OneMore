@@ -1,0 +1,24 @@
+{
+  "kind": "rewrite-decomp",
+  "command": "python -m bench.cli rewrite-decomp --repeat 5",
+  "run_id": "rewrite-decomp-20261204-163652-607891Z",
+  "commit": "6e05ea4",
+  "repeat": 5,
+  "started_at": "2026-12-04T16:36:52.720325+00:00",
+  "embedding_model": "BAAI/bge-m3",
+  "reranker_model": "qwen3-reranker-8b",
+  "reranker_instruction": "Given a fitness, exercise biomechanics, or sports nutrition query (including colloquial descriptions), retrieve the most relevant textbook passages that directly answer it.",
+  "reranker_max_doc_chars": 1600,
+  "rewrite_model": "deepseek-flash",
+  "frozen_manifest_sha256": "2076226900414fc859b014cc449f809efad88771fdb84b6d3785dec26f0e521f",
+  "suites": {
+    "rag_longdoc_hard_v1": "data/eval/suites/rag_longdoc_hard_v1.json",
+    "rag_retrieval_v1": "data/eval/suites/rag_retrieval_v1.json"
+  },
+  "negative_extension": {
+    "path": "bench/rag_longdoc_hard_v1_neg_ext.json",
+    "sha256": "e0f6ee4e512064a7b74b332d2499c95c056d4946c1584d002f0be236ed120c22"
+  },
+  "pool_identity": "parent_id",
+  "rewrite_request_timeout_seconds_for_new_cases": 45
+}
