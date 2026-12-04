@@ -92,7 +92,7 @@ async def test_invalid_formula_inputs_do_not_open_circuit_breaker():
 @pytest.mark.asyncio
 async def test_cli_uses_registered_local_calculators(monkeypatch, capsys):
     import agents.agent_orchestrator as orchestration
-    import memory.conversation_memory as memory_module
+    import memory.service as memory_service_module
     import tooling.knowledge_base as knowledge_module
     orch = AgentOrchestrator(api_key="test")
     orch._intent_recognizer.recognize = AsyncMock(return_value=recognized(analysis()))
@@ -100,13 +100,19 @@ async def test_cli_uses_registered_local_calculators(monkeypatch, capsys):
         response(call(height_cm=180, weight_kg=75)), text()])))
     orch._pool[AgentType.GENERAL][0]._client = client
     monkeypatch.setattr(orchestration, "AgentOrchestrator", lambda **kwargs: orch)
-    context = SimpleNamespace(recent_messages=[], to_prompt_text=lambda: "")
-    memory = SimpleNamespace(get_context=AsyncMock(return_value=context), add_message=AsyncMock(), close=AsyncMock())
-    monkeypatch.setattr(memory_module, "MemoryManager", lambda **kwargs: memory)
+    commit_calls = []
+    real_cls = memory_service_module.MemoryService
+
+    class SpyMemoryService(real_cls):
+        async def commit_turn(self, *args, **kwargs):
+            commit_calls.append(kwargs.get("message"))
+            return await super().commit_turn(*args, **kwargs)
+
+    monkeypatch.setattr(memory_service_module, "MemoryService", SpyMemoryService)
     monkeypatch.setattr(knowledge_module, "KnowledgeBase", lambda **kwargs: SimpleNamespace(search_handler=AsyncMock()))
     monkeypatch.setattr(api, "_anthropic_cfg", lambda: {"api_key": "test", "model": "test"})
     replies = iter(["计算BMI", "quit"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
     await api._cli()
     assert "23.15" in capsys.readouterr().out
-    assert memory.add_message.await_count == 2
+    assert commit_calls == ["计算BMI"]

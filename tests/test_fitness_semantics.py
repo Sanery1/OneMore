@@ -8,7 +8,6 @@ import pytest
 
 from agents.agent_orchestrator import AgentOrchestrator, AgentResponse, AgentStats, AgentType, GeneralAgent, NutritionAgent, TrainingAgent
 from agents.tools import build_shared_rag_tools
-from core.conversation_state import merge_state
 from core.intent_recognizer import BusinessAnalysis, IntentCategory, IntentRecognizer, UrgencyLevel
 from test_fitness_business import req
 
@@ -40,10 +39,8 @@ async def test_one_intent_call_handles_unknown_names_corrections_and_cache():
                          entities={"equipment": ["战绳"], "goal": ["爆发力"]})
     rec = recognizer_with_response(data)
     result = await rec.recognize(message)
-    state = merge_state({"domain": "fitness", "entities": {"equipment": ["壶铃"], "goal": ["耐力"]}},
-                        result.entities, result.intent_group, message, "new")
-    assert state["entities"]["equipment"] == ["战绳"]
-    assert state["entities"]["goal"] == ["爆发力"]
+    assert result.entities["equipment"] == ["战绳"]
+    assert result.entities["goal"] == ["爆发力"]
     assert result.analysis.questions[0].text == "战绳怎么练？"
     assert await rec.recognize(message) is result
     assert rec.client.messages.create.await_count == 1

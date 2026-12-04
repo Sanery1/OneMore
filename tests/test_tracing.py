@@ -737,23 +737,22 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
         ResponseComposer,
         TrainingAgent,
     )
-    from core.concurrency import KeyedLocks
     from core.intent_recognizer import IntentRecognizer
-    try:
-        import chromadb  # noqa: F401
-    except ModuleNotFoundError:
-        monkeypatch.setitem(sys.modules, "chromadb", types.ModuleType("chromadb"))
-    from memory.conversation_memory import MemoryManager
+    from memory.consolidation import MemoryConsolidator
+    from memory.service import MemoryService
+    from memory.stores.in_memory import InMemoryMemoryStore
+    from memory.stores.redis_cache import RedisSessionCacheStore
 
     monkeypatch.setenv("ECHOMIND_ENV", "development")
     monkeypatch.delenv("ECHOMIND_API_TOKENS", raising=False)
     monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: False)
 
-    memory = MemoryManager.__new__(MemoryManager)
-    memory._redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    memory._request_locks = KeyedLocks()
-    memory._query_episodic = AsyncMock(return_value={})
-    memory._get_profile = AsyncMock(return_value={})
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    memory = MemoryService(
+        store=InMemoryMemoryStore(),
+        cache=RedisSessionCacheStore(client=fake_redis),
+        consolidator=MemoryConsolidator(client=None, embedder=None),
+    )
 
     online_store = TraceStore(path=tmp_path / "chat_traces.jsonl")
     agent_client = SimpleNamespace(
@@ -792,10 +791,8 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
     orch._trace_store = online_store
     orch._trace_source = "online"
 
-    monkeypatch.setattr(api, "_memory", memory)
-    monkeypatch.setattr(api, "_memory_v2", None)
+    monkeypatch.setattr(api, "_memory_v2", memory)
     monkeypatch.setattr(api, "_orchestrator", orch)
-    monkeypatch.setattr(api, "_profile_updater", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
@@ -842,7 +839,7 @@ async def test_chat_http_intent_cache_hit_and_timeout_trace_persistence(tmp_path
             assert timeout_trace["error_code"] == "TimeoutError"
             assert any(s["kind"] == "llm_call" for s in timeout_trace["spans"])
     finally:
-        await memory._redis.aclose()
+        await memory.close()
 
 
 @pytest.mark.asyncio
@@ -992,10 +989,8 @@ async def test_chat_v2_records_full_nested_trace(tmp_path, monkeypatch):
     orch.set_shared_tools(build_fitness_tools(manager))
 
     monkeypatch.setattr(api, "_memory_v2", svc)
-    monkeypatch.setattr(api, "_memory", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_eval_orchestrator", None)
-    monkeypatch.setattr(api, "_profile_updater", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
@@ -1146,10 +1141,8 @@ async def test_chat_v2_degraded_conservative_trace_matches_response_request_id(t
     orch._trace_source = "online"
 
     monkeypatch.setattr(api, "_memory_v2", svc)
-    monkeypatch.setattr(api, "_memory", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
     monkeypatch.setattr(api, "_eval_orchestrator", None)
-    monkeypatch.setattr(api, "_profile_updater", None)
 
     try:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:

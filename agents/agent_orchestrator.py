@@ -151,7 +151,7 @@ class Request:
     message:     str
     user_id:     str
     conv_id:     str
-    context:     str = ""        # 来自 MemoryManager 的格式化上下文
+    context:     str = ""        # 来自 MemoryService 的格式化上下文
     history:     Optional[List[Dict[str, str]]] = None  # 对话历史，传给意图识别
     entities:    Dict[str, List[str]] = field(default_factory=dict)
     intent:      Optional[IntentCategory] = None
@@ -162,7 +162,6 @@ class Request:
     tool_attempts: List[Dict[str, Any]] = field(default_factory=list)
     before_unsafe_tool: Any = field(default=None, repr=False)
     unsafe_tool_calls: set = field(default_factory=set, repr=False)
-    conversation_state: Optional[Dict[str, Any]] = None
     knowledge_topic: Optional[str] = None  # 内部专业任务范围，不增加公开响应字段
     analysis: Optional[BusinessAnalysis] = None
     calculation_primary: Optional[AgentType] = None
@@ -1322,12 +1321,6 @@ class AgentOrchestrator:
             req.urgency = UrgencyLevel.CRITICAL if boundary == "health" else UrgencyLevel.HIGH
         if req.intent is not None:
             req.intent_group = IntentRecognizer._intent_group(req.intent)
-
-        if req.conversation_state is not None:
-            from core.conversation_state import merge_state
-            req.conversation_state = merge_state(req.conversation_state, req.entities,
-                req.intent_group, req.message, req.request_id)
-            req.entities = req.conversation_state["entities"]
 
         if self._needs_clarification(req):
             result = OrchestratorResult(

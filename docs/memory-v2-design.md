@@ -2,7 +2,7 @@
 
 > **状态**：**核心代码与单元测试/模拟集成已实现并完成第一轮审查返工（待真实 PG + 57 组意图实测收口）**。已吸收架构审计与落地复盘的全部最终取舍。
 > **适用范围**：EchoMind / FitQNA 健身问答、训练/营养/通用多 Agent 协作与 8 个本地计算工具。
-> **核心改造入口**：[conversation_memory.py](../memory/conversation_memory.py)、[conversation_state.py](../core/conversation_state.py)、[concurrency.py](../core/concurrency.py)、[intent_recognizer.py](../core/intent_recognizer.py)、[agent_orchestrator.py](../agents/agent_orchestrator.py)、[main.py](../api/main.py)。
+> **核心改造入口**：[service.py](../memory/service.py)、[concurrency.py](../core/concurrency.py)、[intent_recognizer.py](../core/intent_recognizer.py)、[agent_orchestrator.py](../agents/agent_orchestrator.py)、[main.py](../api/main.py)。
 
 > [!WARNING]
 > 本设计推翻 [ADR-0003](./adr/0003-reuse-existing-processing.md) 中“撤出记忆生命周期改造、不更换存储”的决策。Phase 0 须先新增 **ADR-0004** 记录架构演进原因、取舍与旧数据处置方案。

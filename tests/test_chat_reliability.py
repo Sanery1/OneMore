@@ -1,10 +1,9 @@
-"""HTTP 链路回归：使用 Redis 协议模拟器验证锁、事务、记忆和幂等行为。"""
+"""HTTP 链路回归（Memory V2）：使用内存主库 + FakeRedis 验证锁、事务、幂等与脱敏轨迹。"""
 import asyncio
 import json
 import sys
 import types
 from collections import deque
-from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -24,10 +23,11 @@ from agents.agent_orchestrator import (
     ResponseComposer,
 )
 from agents.tools import AgentToolSpec
-from evaluation.evaluator import EndToEndEvaluator, QualityScores
-from core.concurrency import KeyedLocks
 from core.intent_recognizer import IntentCategory, IntentRecognizer, IntentResult, UrgencyLevel
-from memory.conversation_memory import MemoryManager
+from memory.consolidation import MemoryConsolidator
+from memory.service import MemoryService
+from memory.stores.in_memory import InMemoryMemoryStore
+from memory.stores.redis_cache import RedisSessionCacheStore
 
 
 def text_response(text="回复完成", stop="end_turn"):
@@ -40,11 +40,15 @@ async def services(monkeypatch):
     monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: False)
     monkeypatch.setenv("ECHOMIND_ENV", "development")
     monkeypatch.delenv("ECHOMIND_API_TOKENS", raising=False)
-    memory = MemoryManager.__new__(MemoryManager)
-    memory._redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    memory._request_locks = KeyedLocks()
-    memory._query_episodic = AsyncMock(return_value={})
-    memory._get_profile = AsyncMock(return_value={})
+    store = InMemoryMemoryStore()
+    fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    cache = RedisSessionCacheStore(client=fake_redis)
+    memory = MemoryService(
+        store=store,
+        cache=cache,
+        consolidator=MemoryConsolidator(client=None, embedder=None),
+    )
+
     client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(return_value=text_response())))
     orch = AgentOrchestrator.__new__(AgentOrchestrator)
     orch._pool = {
@@ -56,17 +60,16 @@ async def services(monkeypatch):
     orch._recent_tool_traces = deque(maxlen=200)
     recognizer = IntentRecognizer.__new__(IntentRecognizer)
 
-    async def recognize(message, history=None):
+    async def recognize(message, history=None, known_keys_hint="", enable_memory_extraction=False):
         return IntentResult(IntentCategory.NUTRITION, .95, UrgencyLevel.LOW, "nutrition",
                             recognizer._extract_entities(message), "test", 0)
 
     orch.recognize_intent = AsyncMock(side_effect=recognize)
-    monkeypatch.setattr(api, "_memory", memory)
+    monkeypatch.setattr(api, "_memory_v2", memory)
     monkeypatch.setattr(api, "_orchestrator", orch)
-    monkeypatch.setattr(api, "_profile_updater", None)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
         yield memory, orch, client, http
-    await memory._redis.aclose()
+    await memory.close()
 
 
 def body(message="蛋白粉摄入建议", request_id="one", conv_id="c"):
@@ -80,8 +83,7 @@ async def test_failed_turn_can_retry_after_recovery_without_duplicate_history(se
     first = await http.post("/chat", json=body())
     assert first.status_code == 503
     assert first.json()["status"] == "failed" and first.json()["retryable"]
-    assert await memory._redis.llen(memory._wm_key("u", "c")) == 0
-    assert not await memory._redis.exists(memory._state_key("u", "c"))
+    assert len(await memory.store.get_turns_after("u", "c", 0)) == 0
     assert (await http.post("/chat", json=body("另一条消息"))).status_code == 409
     model.messages.create.side_effect = None
     recovered = await http.post("/chat", json=body())
@@ -90,7 +92,7 @@ async def test_failed_turn_can_retry_after_recovery_without_duplicate_history(se
     assert recovered.json() == repeat.json()
     assert recovered.json()["status"] == "success"
     assert model.messages.create.await_count == 3  # 两次失败尝试 + 一次成功
-    assert await memory._redis.llen(memory._wm_key("u", "c")) == 2
+    assert len(await memory.store.get_turns_after("u", "c", 0)) == 1
     assert await memory.get_trace(recovered.json()["request_id"])
 
 
@@ -174,7 +176,7 @@ async def test_unsafe_tool_timeout_preserves_non_replayable_receipt(services, mo
     repeat = await http.post("/chat", json=body())
     assert repeat.status_code == 503 and not repeat.json()["retryable"]
     assert write.await_count == 1 and calls == 2
-    assert await memory._redis.llen(memory._wm_key("u", "c")) == 0
+    assert len(await memory.store.get_turns_after("u", "c", 0)) == 0
 
 
 @pytest.mark.asyncio
@@ -186,44 +188,10 @@ async def test_concurrent_retries_execute_once_and_bind_authenticated_identity(s
     first, second = await asyncio.gather(*(http.post("/chat", json=body(), headers=headers) for _ in range(2)))
     assert first.status_code == second.status_code == 200
     assert first.json() == second.json() and model.messages.create.await_count == 1
-    assert await memory._redis.llen(memory._wm_key("real", "c")) == 2
-    assert not await memory._redis.exists(memory._wm_key("u", "c"))
+    assert len(await memory.store.get_turns_after("real", "c", 0)) == 1
+    assert len(await memory.store.get_turns_after("u", "c", 0)) == 0
     assert (await http.get("/trace/tools", headers=headers)).status_code == 403
     assert (await http.post("/chat", json=body())).status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_slots_survive_person_mentions_but_reset_for_new_question_or_conversation(services):
-    memory, orch, model, http = services
-    await http.post("/chat", json=body("我是新手，用哑铃练划船", "first"))
-    second = await http.post("/chat", json=body("训练后吃什么？", "second"))
-    assert second.json()["entities"]["equipment"] == ["哑铃"]
-    assert second.json()["entities"]["exercise_name"] == ["划船"]
-    third = await http.post("/chat", json=body("换成帮我父亲问，他用弹力带", "third"))
-    assert third.json()["entities"]["equipment"] == ["弹力带"]
-    assert third.json()["entities"]["experience"] == ["新手"]
-    other = await http.post("/chat", json=body("训练后吃什么？", "fourth", "other"))
-    assert not other.json()["entities"]["equipment"]
-    state = json.loads(await memory._redis.get(memory._state_key("u", "c")))
-    assert state["sources"]["equipment"] == third.json()["request_id"]
-    changed = await http.post("/chat", json=body("换个问题，解释有氧训练", "fifth"))
-    assert not changed.json()["entities"]["equipment"]
-    assert not changed.json()["entities"]["experience"]
-
-
-@pytest.mark.asyncio
-async def test_dialog_evaluation_uses_same_slot_merge_as_chat(services):
-    memory, orch, model, http = services
-    orch._intent_recognizer = SimpleNamespace(recognize=orch.recognize_intent)
-    evaluator = EndToEndEvaluator.__new__(EndToEndEvaluator)
-    evaluator._orchestrator = orch
-    evaluator._judge = SimpleNamespace(judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
-    results = await evaluator._evaluate_dialog_case({
-        "turns": ["我是新手，用哑铃练划船", "训练后吃什么？"],
-        "expected_entities": {"equipment": ["哑铃"], "exercise_name": ["划船"]},
-    }, 0)
-    assert results[-1].passed and results[-1].metadata["deterministic_checks"]["entities"]
-    assert results[-1].metadata["entities"]["experience"] == ["新手"]
 
 
 @pytest.mark.asyncio
@@ -244,76 +212,6 @@ async def test_chat_passes_internal_semantics_and_unknown_entity_updates(service
     assert response.json()["entities"]["goal"] == ["增肌"]
     assert orch._execute.call_args.args[0].analysis is analysis
     assert "analysis" not in response.json()
-
-
-def raw_message(index):
-    return json.dumps({"role": "user", "content": f"old-{index}",
-                       "ts": datetime.now().isoformat(), "metadata": {}})
-
-
-@pytest.mark.asyncio
-async def test_background_compression_does_not_block_chat_or_drop_new_messages(services):
-    memory, orch, model, http = services
-    started, finish = asyncio.Event(), asyncio.Event()
-
-    async def summarize(**kwargs):
-        started.set()
-        await finish.wait()
-        return text_response("有效摘要")
-
-    memory._client = SimpleNamespace(messages=SimpleNamespace(create=summarize))
-    memory._model = "fake"
-    memory._merge_summary = AsyncMock(return_value="有效摘要")
-    memory._store_episodic = AsyncMock()
-    memory.update_profile = AsyncMock()
-    key = memory._wm_key("u", "c")
-    await memory._redis.rpush(key, *(raw_message(i) for i in reversed(range(25))))
-    maintain = asyncio.create_task(memory.maintain("u", "c"))
-    try:
-        await asyncio.wait_for(started.wait(), 1)
-        response = await asyncio.wait_for(http.post("/chat", json=body()), 1)
-        assert response.status_code == 200 and not maintain.done()
-        finish.set()
-        await maintain
-        rows = [json.loads(row) for row in await memory._redis.lrange(key, 0, -1)]
-        assert len(rows) == 7 and rows[0]["role"] == "assistant" and rows[1]["content"] == "蛋白粉摄入建议"
-        assert await memory._redis.get(memory._summary_key("u", "c")) == "有效摘要"
-        memory._store_episodic.assert_awaited_once()
-    finally:
-        finish.set()
-        await asyncio.gather(maintain, return_exceptions=True)
-
-
-@pytest.mark.asyncio
-async def test_concurrent_compression_commits_only_one_snapshot(services):
-    memory, *_ = services
-    count = 0
-    started, finish = asyncio.Event(), asyncio.Event()
-
-    async def summarize(**kwargs):
-        nonlocal count
-        count += 1
-        if count == 2:
-            started.set()
-        await finish.wait()
-        return text_response("有效摘要")
-
-    memory._client = SimpleNamespace(messages=SimpleNamespace(create=summarize))
-    memory._model = "fake"
-    memory._merge_summary = AsyncMock(return_value="有效摘要")
-    memory._store_episodic = AsyncMock()
-    key = memory._wm_key("u", "c")
-    await memory._redis.rpush(key, *(raw_message(i) for i in reversed(range(25))))
-    tasks = [asyncio.create_task(memory._compress("u", "c")) for _ in range(2)]
-    try:
-        await asyncio.wait_for(started.wait(), 1)
-        finish.set()
-        await asyncio.gather(*tasks)
-        assert await memory._redis.llen(key) == 5
-        memory._store_episodic.assert_awaited_once()
-    finally:
-        finish.set()
-        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 @pytest.mark.asyncio

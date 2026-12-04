@@ -45,13 +45,11 @@ BANNER = r"""
 
 # ── 全局组件（lifespan 中初始化）─────────────────────────────────────────────
 _orchestrator = None
-_memory       = None
 _memory_v2    = None
 _tool_manager = None
 _evaluator    = None
 _eval_orchestrator = None
 _eval_tool_manager = None
-_profile_updater = None
 from evaluation.jobs import EvaluationJobs
 _eval_jobs = EvaluationJobs()
 
@@ -71,7 +69,7 @@ def _anthropic_cfg() -> Dict[str, Any]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory, _memory_v2, _tool_manager, _evaluator, _profile_updater
+    global _eval_orchestrator, _eval_tool_manager, _orchestrator, _memory_v2, _tool_manager, _evaluator
 
     from core.access import identity
     identity("")  # 启动时验证生产鉴权配置
@@ -82,7 +80,6 @@ async def lifespan(app: FastAPI):
     from evaluation.evaluator import EndToEndEvaluator
     from tooling.knowledge_base import KnowledgeBase
     from tooling.tool_manager import MCPToolManager, Tool
-    from memory.conversation_memory import MemoryManager
 
     cfg = _anthropic_cfg()
     logger.info(f"模型: {cfg['model']}  base_url: {cfg.get('base_url', '(官方)')}")
@@ -105,57 +102,42 @@ async def lifespan(app: FastAPI):
         trace_source="online",
     )
 
-    # 记忆管理器：默认启用 Memory V2（PostgreSQL + pgvector 权威主库 + Redis 热缓存/锁），
-    # 可通过 ECHOMIND_MEMORY_VERSION=v0 回退至旧版 MemoryManager。
-    mem_version = os.getenv("ECHOMIND_MEMORY_VERSION", "v2").strip().lower()
-    if mem_version == "v0":
-        _memory = MemoryManager(
-            redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"),
-            chroma_host=os.getenv("CHROMA_HOST", "chromadb"),
-            chroma_port=int(os.getenv("CHROMA_PORT", "8000")),
-            chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/app/data/chroma"),
-            api_key=cfg["api_key"],
-            base_url=cfg.get("base_url"),
-            model=cfg["model"],
-        )
-        _memory_v2 = None
-    else:
-        from memory.consolidation import MemoryConsolidator
-        from memory.service import MemoryService
-        from memory.stores.in_memory import InMemoryMemoryStore
-        from memory.stores.postgres import PostgresMemoryStore
-        from memory.stores.redis_cache import RedisSessionCacheStore
+    # 记忆管理器：Memory V2（PostgreSQL + pgvector 权威主库 + Redis 热缓存/锁）
+    from memory.consolidation import MemoryConsolidator
+    from memory.service import MemoryService
+    from memory.stores.in_memory import InMemoryMemoryStore
+    from memory.stores.postgres import PostgresMemoryStore
+    from memory.stores.redis_cache import RedisSessionCacheStore
 
-        pg_dsn = os.getenv("DATABASE_URL", os.getenv("POSTGRES_DSN", "")).strip()
-        if pg_dsn:
-            pg_store = PostgresMemoryStore(pg_dsn)
-            try:
-                await pg_store.init_schema()
-                store = pg_store
-            except Exception as ex:
-                if os.getenv("ECHOMIND_ENV", "development").lower() == "production":
-                    raise RuntimeError("生产环境 Memory V2 PostgreSQL 不可用") from ex
-                logger.warning("PostgreSQL 不可用，开发环境降级为内存存储: %s", ex)
-                store = InMemoryMemoryStore()
-        else:
+    pg_dsn = os.getenv("DATABASE_URL", os.getenv("POSTGRES_DSN", "")).strip()
+    if pg_dsn:
+        pg_store = PostgresMemoryStore(pg_dsn)
+        try:
+            await pg_store.init_schema()
+            store = pg_store
+        except Exception as ex:
             if os.getenv("ECHOMIND_ENV", "development").lower() == "production":
-                raise RuntimeError("生产环境必须配置 DATABASE_URL 以启用 Memory V2")
-            logger.info("未配置 DATABASE_URL，开发环境 Memory V2 使用内存存储")
+                raise RuntimeError("生产环境 Memory V2 PostgreSQL 不可用") from ex
+            logger.warning("PostgreSQL 不可用，开发环境降级为内存存储: %s", ex)
             store = InMemoryMemoryStore()
+    else:
+        if os.getenv("ECHOMIND_ENV", "development").lower() == "production":
+            raise RuntimeError("生产环境必须配置 DATABASE_URL 以启用 Memory V2")
+        logger.info("未配置 DATABASE_URL，开发环境 Memory V2 使用内存存储")
+        store = InMemoryMemoryStore()
 
-        cache = RedisSessionCacheStore(redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"))
-        consolidator = MemoryConsolidator(
-            api_key=cfg["api_key"],
-            base_url=cfg.get("base_url"),
-            model=os.getenv("MEMORY_MODEL", "").strip() or cfg["model"],
-        )
-        _memory_v2 = MemoryService(
-            store=store,
-            cache=cache,
-            consolidator=consolidator,
-            read_timeout_s=float(os.getenv("MEMORY_READ_TIMEOUT_S", "2.0")),
-        )
-        _memory = None
+    cache = RedisSessionCacheStore(redis_url=os.getenv("REDIS_URL", "redis://redis:6379/0"))
+    consolidator = MemoryConsolidator(
+        api_key=cfg["api_key"],
+        base_url=cfg.get("base_url"),
+        model=os.getenv("MEMORY_MODEL", "").strip() or cfg["model"],
+    )
+    _memory_v2 = MemoryService(
+        store=store,
+        cache=cache,
+        consolidator=consolidator,
+        read_timeout_s=float(os.getenv("MEMORY_READ_TIMEOUT_S", "2.0")),
+    )
 
     # MCP 工具管理器 + RAG 知识库（基于 ChromaDB 的真实检索）
     _tool_manager = MCPToolManager(
@@ -221,13 +203,7 @@ async def lifespan(app: FastAPI):
         baselines_dir=os.getenv("EVAL_BASELINES_DIR", "./data/eval/baselines"),
     )
 
-    if _memory_v2 is not None:
-        _memory_v2.start_worker(workers=int(os.getenv("MEMORY_OUTBOX_WORKERS", "2")))
-        _profile_updater = None
-    else:
-        from core.concurrency import ProfileUpdater
-        _profile_updater = ProfileUpdater(_memory, workers=int(os.getenv("PROFILE_UPDATE_WORKERS", "4")))
-        _profile_updater.start()
+    _memory_v2.start_worker(workers=int(os.getenv("MEMORY_OUTBOX_WORKERS", "2")))
     logger.info("FitQNA 已就绪")
     async with standard_mcp_server.session_manager.run():
         try:
@@ -236,12 +212,8 @@ async def lifespan(app: FastAPI):
             await _eval_jobs.close()
             if _evaluator is not None and getattr(_evaluator, "_judge_v2", None) is not None:
                 await _evaluator._judge_v2.aclose()
-            if _profile_updater is not None:
-                await _profile_updater.close()
             if _memory_v2 is not None:
                 await _memory_v2.close()
-            if _memory is not None:
-                await _memory.close()
             configure(None)
             logger.info("FitQNA 已关闭")
 
@@ -372,7 +344,7 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
     主对话接口。完整流程：
       记忆读取 → 意图识别 → Write-Gate & 路由 → Agent 编排 → 单事务记忆写入
     """
-    if _orchestrator is None or (_memory_v2 is None and _memory is None):
+    if _orchestrator is None or _memory_v2 is None:
         raise HTTPException(503, "服务未就绪")
 
     account = getattr(http_request.state, "account", None)
@@ -390,115 +362,7 @@ async def chat(req: ChatRequest, http_request: HTTPRequest):
             return JSONResponse(reply.model_dump(), status_code=503)
         return reply
 
-    if _memory_v2 is not None:
-        return await _chat_v2(req, conv_id, client_id, started, render, OrcReq)
-
-    from core.concurrency import ConversationBusyError, LeaseLostError
-    try:
-        async with asyncio.timeout(50), _memory.conversation(req.user_id, conv_id):
-            receipt = await _memory.get_turn_receipt(req.user_id, conv_id, client_id)
-            if receipt:
-                if receipt["message"] != req.message:
-                    raise HTTPException(409, "同一 client_request_id 不能用于不同消息")
-                previous = ChatResponse(**receipt["response"])
-                if previous.status != "failed" or not previous.retryable:
-                    return render(previous)
-            # 1. 读取记忆上下文
-            mem_ctx = await _memory.get_context(req.user_id, conv_id, query=req.message)
-
-            # 2. 构建编排请求（含对话历史，用于意图识别上下文）
-            history = [
-                {"role": m.role.value, "content": m.content}
-                for m in mem_ctx.recent_messages[-5:]
-            ] if mem_ctx.recent_messages else None
-
-            from monitor.tracing import RequestTrace, trace_context
-
-            request_trace = RequestTrace(
-                user_id=req.user_id,
-                conv_id=conv_id,
-                query=req.message,
-                metadata={"source": "online"},
-            )
-            with trace_context(request_trace):
-                try:
-                    intent_result = await _orchestrator.recognize_intent(req.message, history=history)
-                    full_context = mem_ctx.to_prompt_text()
-
-                    orch_req = OrcReq(
-                        message=req.message,
-                        user_id=req.user_id,
-                        conv_id=conv_id,
-                        context=full_context,
-                        history=history,
-                        entities=intent_result.entities,
-                        intent=intent_result.intent,
-                        intent_group=intent_result.intent_group,
-                        urgency=intent_result.urgency,
-                        intent_confidence=intent_result.confidence,
-                        request_id=request_trace.request_id,
-                        conversation_state=getattr(mem_ctx, "state", {}),
-                        analysis=getattr(intent_result, "analysis", None),
-                    )
-
-                    async def before_unsafe_tool(name):
-                        # 在产生副作用之前持久化；超时/崩溃后同一 ID 不会重放未知结果。
-                        marker = ChatResponse(conv_id=conv_id, request_id=orch_req.request_id,
-                            response="该请求涉及可能修改数据的工具，请先核验执行结果再发起新的请求。",
-                            intent=intent_result.intent.value, agent_type="unknown", escalated=False,
-                            latency_ms=(time.monotonic() - started) * 1000,
-                            status="failed", retryable=False, error_code="tool_outcome_unknown")
-                        await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, marker.model_dump())
-                    orch_req.before_unsafe_tool = before_unsafe_tool
-
-                    # 3. 执行
-                    result = await _orchestrator.run(orch_req)
-                except asyncio.CancelledError:
-                    if request_trace.status in {"success", "cancelled"}:
-                        request_trace.status = "timeout"
-                        request_trace.error_code = "TimeoutError"
-                    raise
-                except Exception as exc:
-                    request_trace.status = "failed"
-                    request_trace.error_code = type(exc).__name__
-                    raise
-                finally:
-                    if hasattr(_orchestrator, "finalize_and_store_trace"):
-                        await _orchestrator.finalize_and_store_trace(request_trace)
-
-            response = ChatResponse(
-                conv_id=conv_id,
-                request_id=result.request_id,
-                response=result.response,
-                intent=result.intent.value if result.intent else "other",
-                intent_group=intent_result.intent_group,
-                agent_type=result.agent_type.value,
-                agent_types=[agent_type.value for agent_type in result.agent_types],
-                primary_agent=result.primary_agent.value if result.primary_agent else result.agent_type.value,
-                supporting_agents=[agent_type.value for agent_type in result.supporting_agents],
-                tools_used=result.tools_used,
-                routing_reason=result.routing_reason,
-                routing_confidence=result.routing_confidence,
-                escalated=result.escalated,
-                latency_ms=round((time.monotonic() - started) * 1000, 1),
-                knowledge_used=any(t.get("tool_name") == "search_knowledge_base" and t.get("result_success") is True for t in result.tool_traces),
-                entities=orch_req.entities,
-                intent_confidence=round(intent_result.confidence, 4),
-                intent_source_scores=intent_result.source_scores,
-                intent_embedding_source=getattr(intent_result, "embedding_source", "local-ngram"),
-                status=result.status,
-                retryable=result.retryable,
-                error_code=result.error_code,
-            )
-            await _memory.commit_turn(req.user_id, conv_id, client_id, req.message, response.model_dump(),
-                                      _orchestrator.get_tool_trace(result.request_id), state=orch_req.conversation_state)
-            if response.status != "failed" and _profile_updater is not None:
-                _profile_updater.submit(req.user_id, conv_id)
-            return render(response)
-    except TimeoutError as ex:
-        raise HTTPException(504, "本轮处理超过 50 秒，请使用相同 client_request_id 重试") from ex
-    except (ConversationBusyError, LeaseLostError) as ex:
-        raise HTTPException(503, str(ex)) from ex
+    return await _chat_v2(req, conv_id, client_id, started, render, OrcReq)
 
 
 async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: float, render, OrcReq):
@@ -698,7 +562,6 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
                         urgency=intent_result.urgency,
                         intent_confidence=intent_result.confidence,
                         request_id=request_trace.request_id,
-                        conversation_state=None,  # V2 由主体帧与记忆引擎接管，不走 V0 merge_state
                         analysis=effective_analysis,
                         memory_messages=primary_compiled.history_messages,
                         memory_bundle=bundle,
@@ -790,8 +653,6 @@ async def get_tool_trace(request_id: str):
     trace = None
     if _memory_v2 is not None:
         trace = await _memory_v2.get_trace(request_id)
-    if trace is None and _memory is not None:
-        trace = await _memory.get_trace(request_id)
     trace = trace or _orchestrator.get_tool_trace(request_id)
     return ToolTraceResponse(
         request_id=request_id,
@@ -807,8 +668,6 @@ async def list_recent_tool_traces(limit: int = 20):
         raise HTTPException(503, "服务未就绪")
     if _memory_v2 is not None:
         items = await _memory_v2.recent_traces(limit)
-    elif _memory is not None:
-        items = await _memory.recent_traces(limit)
     else:
         items = _orchestrator.get_recent_tool_traces(limit=limit)
     return RecentToolTracesResponse(items=items)
@@ -1219,7 +1078,8 @@ async def _cli():
     print("FitQNA CLI — 输入 quit 退出\n")
 
     from agents.agent_orchestrator import AgentOrchestrator, Request
-    from memory.conversation_memory import MemoryManager, MsgRole
+    from memory.service import MemoryService
+    from memory.stores.in_memory import InMemoryCacheStore, InMemoryMemoryStore
 
     cfg = _anthropic_cfg()
     from monitor.tracing import TraceStore, default_trace_path
@@ -1231,15 +1091,7 @@ async def _cli():
         trace_store=TraceStore(path=default_trace_path("online")),
         trace_source="cli",
     )
-    mem  = MemoryManager(
-        redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
-        chroma_host=os.getenv("CHROMA_HOST", "localhost"),
-        chroma_port=int(os.getenv("CHROMA_PORT", "8000")),
-        chroma_path=os.getenv("CHROMA_PERSIST_DIRECTORY", "/tmp/chroma"),
-        api_key=cfg["api_key"],
-        base_url=cfg.get("base_url"),
-        model=cfg["model"],
-    )
+    mem = MemoryService(store=InMemoryMemoryStore(), cache=InMemoryCacheStore())
 
     from tooling.tool_manager import MCPToolManager, Tool
     from tooling.knowledge_base import KnowledgeBase
@@ -1270,16 +1122,35 @@ async def _cli():
                 print("再见 ʕ•ᴥ•ʔ")
                 break
 
-            ctx = await mem.get_context(user_id, conv_id, query=msg)
-            history = [
-                {"role": m.role.value, "content": m.content}
-                for m in ctx.recent_messages[-5:]
-            ] if ctx.recent_messages else None
-            req = Request(message=msg, user_id=user_id, conv_id=conv_id, context=ctx.to_prompt_text(), history=history)
+            hot = await mem.prepare_turn(user_id, conv_id)
+            history = []
+            for turn in hot.recent_turns[-4:]:
+                history.append({"role": "user", "content": turn.user_msg})
+                history.append({"role": "assistant", "content": turn.assistant_msg})
+            bundle = await mem.process_and_route(
+                hot=hot, message=msg, intent_value="other", intent_group="other", roles=["general"]
+            )
+            compiled = await mem.compile_for_role(bundle, "general")
+            req = Request(
+                message=msg,
+                user_id=user_id,
+                conv_id=conv_id,
+                context=compiled.system_memory_block,
+                history=history or None,
+                memory_messages=compiled.history_messages,
+                memory_bundle=bundle,
+                memory_compiler=mem.compile_for_role,
+                safety_flags=bundle.effective_safety_flags,
+            )
             result = await orch.run(req)
 
-            await mem.add_message(user_id, conv_id, MsgRole.USER, msg)
-            await mem.add_message(user_id, conv_id, MsgRole.ASSISTANT, result.response)
+            await mem.commit_turn(
+                bundle=bundle,
+                request_id=result.request_id,
+                message=msg,
+                response={"response": result.response, "status": result.status, "request_id": result.request_id},
+                tool_traces=result.tool_traces,
+            )
 
             print(f"\nFitQNA [{result.agent_type.value}]: {result.response}\n")
     finally:

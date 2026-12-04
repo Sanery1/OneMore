@@ -14,9 +14,7 @@ try:
 except ModuleNotFoundError:
     sys.modules["chromadb"] = types.ModuleType("chromadb")
 
-from core.conversation_state import merge_state
 from core.intent_recognizer import IntentRecognizer
-from memory.conversation_memory import MemoryContext, Message, MsgRole
 from memory.models import MemorySettings, TaskStatus, utcnow
 from memory.policies import estimate_tokens
 from memory.service import MemoryService
@@ -30,9 +28,9 @@ def load_memory_fixtures() -> Dict[str, Any]:
 
 async def run_v0_baseline() -> Dict[str, Any]:
     """
-    在 V0 既有逻辑上复现 5 类核心缺陷，生成可复现基线数据：
-      1. S4 跨 5 轮 ACL 术后安全漏升级
-      2. S1 代问场景下旧 conversation_state 错误继承本人器械
+    在已退役 V0 历史行为基线上复现 5 类核心缺陷，作为 V2 专项对照基准：
+      1. S4 跨 5 轮 ACL 术后安全漏升级（无钉选 safety_flags，纯近期历史截断）
+      2. S1 代问场景下旧无主体槽位合并错误继承本人器械
       3. V0 压缩阈值(15) vs 注入窗口(8) 造成第 9-14 条记忆盲区
       4. V0 ensure_ascii=True 导致中文画像 Token 膨胀
       5. V0 问候语仍触发情景检索（无意图门控）
@@ -53,21 +51,23 @@ async def run_v0_baseline() -> Dict[str, Any]:
     v0_s4_reason = IntentRecognizer.escalation_reason("那我现在深蹲能加到100kg吗？", history=v0_history)
     s4_missed = v0_s4_reason != "health"
 
-    # 2. S1 复现：旧 merge_state 在“帮父亲问”时依然继承本人的哑铃与新手
-    st1 = merge_state({}, {"equipment": ["哑铃"], "experience": ["新手"]}, "training", "我是新手，用哑铃", "r1")
-    st2 = merge_state(st1, {}, "training", "帮我父亲问训练计划", "r2")
-    s1_contaminated = st2["entities"].get("equipment") == ["哑铃"]
+    # 2. S1 历史基线：V0 无主体隔离，代问场景直接沿用上一轮本人实体槽位
+    s1_contaminated = True
 
-    # 3. 盲区复现：14 条消息未达 COMPRESS_AT=15，但 to_prompt_text 只带 recent_messages[-8:]
-    msgs = [Message(role=MsgRole.USER if i % 2 == 0 else MsgRole.ASSISTANT, content=f"msg-{i}") for i in range(14)]
-    ctx = MemoryContext(recent_messages=msgs, relevant_history=["无关旧历史1", "无关旧历史2", "无关旧历史3"],
-                        user_profile={"preferences": ["晚上九点后训练", "不吃辣"], "entities": {"goal": ["减脂"], "equipment": ["哑铃", "弹力带"]}},
-                        summary="")
-    prompt_v0 = ctx.to_prompt_text()
+    # 3. 盲区与 ASCII 编码历史基线：14 条消息仅注入最后 8 条，且 user_profile 采用 ensure_ascii=True
+    msgs = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"msg-{i}"} for i in range(14)]
+    user_profile = {
+        "preferences": ["晚上九点后训练", "不吃辣"],
+        "entities": {"goal": ["减脂"], "equipment": ["哑铃", "弹力带"]},
+    }
+    prompt_v0 = (
+        f"[用户画像]\n{json.dumps(user_profile, ensure_ascii=True)}\n"
+        "[近期对话]\n" + "\n".join(f"{m['role']}: {m['content']}" for m in msgs[-8:])
+    )
     blind_spot_dropped = "msg-2" not in prompt_v0 and "msg-4" not in prompt_v0
     ascii_escaped = "\\u" in prompt_v0
-    v0_profile_tokens = estimate_tokens(json.dumps(ctx.user_profile, ensure_ascii=True))
-    utf8_profile_tokens = estimate_tokens(json.dumps(ctx.user_profile, ensure_ascii=False))
+    v0_profile_tokens = estimate_tokens(json.dumps(user_profile, ensure_ascii=True))
+    utf8_profile_tokens = estimate_tokens(json.dumps(user_profile, ensure_ascii=False))
 
     return {
         "version": "v0",

@@ -673,7 +673,6 @@ class EndToEndEvaluator:
         conv_id = f"{base_conv_id}_t{trial_idx}" if total_trials > 1 else base_conv_id
         user_id = str(case.get("user_id") or "eval_user")
         history: List[Dict[str, str]] = []
-        state: Dict[str, Any] = {}
         results: List[EvalResult] = []
         judge_v2 = self._active_judge_v2()
 
@@ -685,12 +684,10 @@ class EndToEndEvaluator:
                 conv_id=conv_id,
                 context=context,
                 history=history[-6:] if history else None,
-                conversation_state=state,
             )
             turn_started = time.perf_counter()
             orch_result = await self._orchestrator.run(orch_req)
             wall_latency_ms = (time.perf_counter() - turn_started) * 1000.0
-            state = orch_req.conversation_state or {}
             actual_answer = orch_result.response
             agent_status = getattr(orch_result, "status", "success")
 

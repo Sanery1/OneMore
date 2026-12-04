@@ -9,9 +9,7 @@ from agents.agent_orchestrator import (
     AgentOrchestrator, AgentResponse, AgentType, Request, ResponseComposer, RoutingDecision,
 )
 from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel
-from core.conversation_state import merge_state
 from evaluation.evaluator import DEFAULT_DIALOG_CASES, EndToEndEvaluator, QualityScores
-from memory.conversation_memory import MemoryManager
 from tooling.knowledge_base import KnowledgeBase
 
 
@@ -51,20 +49,15 @@ async def test_intent_timeout_uses_fallback_instead_of_waiting_for_chat_deadline
     assert result["failed"]
 
 
-@pytest.mark.parametrize("cls,module", [(KnowledgeBase, "tooling.knowledge_base"), (MemoryManager, "memory.conversation_memory")])
-def test_production_storage_connection_failure_never_switches_to_local(cls, module, monkeypatch):
-    import importlib
-    target = importlib.import_module(module)
+def test_production_storage_connection_failure_never_switches_to_local(monkeypatch):
+    import tooling.knowledge_base as target
     monkeypatch.setenv("ECHOMIND_ENV", "production")
     monkeypatch.setattr(target.chromadb, "Settings", Mock(return_value=None), raising=False)
     monkeypatch.setattr(target.chromadb, "HttpClient", Mock(side_effect=RuntimeError("remote unavailable")), raising=False)
     local = Mock()
     monkeypatch.setattr(target.chromadb, "PersistentClient", local, raising=False)
-    if cls is MemoryManager:
-        monkeypatch.setattr(target, "AsyncAnthropic", Mock())
-        monkeypatch.setattr(target.redis, "from_url", Mock())
     with pytest.raises(RuntimeError, match="生产环境"):
-        cls()
+        KnowledgeBase()
     local.assert_not_called()
 
 
@@ -89,22 +82,6 @@ def test_retrieval_retains_document_identity_and_version():
     })
     result = kb.search("政策")[0]
     assert result["document_id"] == "doc-1" and result["version"] == "v1"
-
-
-def test_switching_fitness_domain_keeps_relevant_fields_and_discards_legacy_fields():
-    old = merge_state({}, {"equipment": ["哑铃"], "order_id": ["123"]}, "training", "我用哑铃", "one")
-    new = merge_state(old, {"food_name": ["鸡蛋"]}, "nutrition", "训练后吃鸡蛋", "two")
-    assert new["entities"]["equipment"] == ["哑铃"]
-    assert new["entities"]["food_name"] == ["鸡蛋"]
-    assert "order_id" not in new["entities"]
-
-
-def test_person_mentions_keep_previous_fitness_fields_until_new_task():
-    state = merge_state({}, {"equipment": ["哑铃"]}, "training", "我用哑铃", "one")
-    next_state = merge_state(state, {}, "training", "换个人，帮我父亲问训练", "two")
-    assert next_state["entities"]["equipment"] == ["哑铃"]
-    reset_state = merge_state(next_state, {}, "training", "换个问题，解释有氧训练", "three")
-    assert not reset_state["entities"].get("equipment")
 
 
 @pytest.mark.asyncio

@@ -102,9 +102,7 @@ async def v2_app(monkeypatch):
     orch.set_shared_tools(build_fitness_tools(manager))
 
     monkeypatch.setattr(api, "_memory_v2", svc)
-    monkeypatch.setattr(api, "_memory", None)
     monkeypatch.setattr(api, "_orchestrator", orch)
-    monkeypatch.setattr(api, "_profile_updater", None)
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://test") as http:
         yield svc, store, cache, orch, client, http, None

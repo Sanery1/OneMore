@@ -1,38 +1,37 @@
-"""真实 Redis：键隔离、旧键原子迁移、TTL 和歧义旧键隔离。"""
+"""真实 Redis（Memory V2）：会话缓存键与锁键抗歧义隔离、TTL 保留与脱敏轨迹清理。"""
 import asyncio
 import os
 import uuid
-from memory.conversation_memory import MemoryManager, redis
+
+from redis.asyncio import Redis
+
+from memory.stores.redis_cache import RedisSessionCacheStore
+
 
 async def main():
-    m = MemoryManager.__new__(MemoryManager)
-    m._redis = redis.from_url(os.environ['REDIS_URL'], decode_responses=True)
-    u = 'key-test-' + uuid.uuid4().hex
-    legacy, summary = f'wm:{u}:c', f'summary:{u}:c'
-    new, new_summary = m._wm_key(u, 'c'), m._summary_key(u, 'c')
-    ambiguous = f'wm:{u}:b:c'
-    left, right = m._wm_key(u+':b', 'c'), m._wm_key(u, 'b:c')
+    client = Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+    cache = RedisSessionCacheStore(client=client)
+    u = "key-test-" + uuid.uuid4().hex
+    left_key = cache._session_key("c", u + ":b")
+    right_key = cache._session_key("b:c", u)
+    left_lock = cache._lock_key(u + ":b", "c")
+    right_lock = cache._lock_key(u, "b:c")
     try:
-        assert left != right
-        await m._redis.rpush(legacy, 'old')
-        await m._redis.expire(legacy, 120)
-        await m._redis.set(summary, 'summary', ex=120)
-        await asyncio.gather(*[m._migrate_legacy_keys(u, 'c') for _ in range(4)])
-        assert await m._redis.lrange(new, 0, -1) == ['old']
-        assert 0 < await m._redis.ttl(new) <= 120
-        assert await m._redis.get(new_summary) == 'summary'
-        assert not await m._redis.exists(legacy)
-        await m._redis.rpush(legacy, 'must-not-overwrite')
-        await m._migrate_legacy_keys(u, 'c')
-        assert await m._redis.lrange(new, 0, -1) == ['old']
-        await m._redis.rpush(ambiguous, 'unknown-owner')
-        await m._migrate_legacy_keys(u+':b', 'c')
-        await m._migrate_legacy_keys(u, 'b:c')
-        assert not await m._redis.exists(left, right)
-        assert await m._redis.exists(ambiguous)
-        print('PASS: keys isolated; migration atomic; TTL preserved; ambiguous legacy data not exposed')
+        assert left_key != right_key
+        assert left_lock != right_lock
+        await cache.set_session_cache("c", {"owner": "left"}, ttl_s=120, user_id=u + ":b")
+        await cache.set_session_cache("b:c", {"owner": "right"}, ttl_s=120, user_id=u)
+        assert (await cache.get_session_cache("c", user_id=u + ":b")) == {"owner": "left"}
+        assert (await cache.get_session_cache("b:c", user_id=u)) == {"owner": "right"}
+        assert 0 < await client.ttl(left_key) <= 120
+        await cache.invalidate_session_cache("c", user_id=u + ":b")
+        assert await cache.get_session_cache("c", user_id=u + ":b") is None
+        assert (await cache.get_session_cache("b:c", user_id=u)) == {"owner": "right"}
+        print("PASS: V2 session/lock keys isolated without colon ambiguity; TTL and invalidation verified")
     finally:
-        await m._redis.delete(legacy, summary, new, new_summary, ambiguous, left, right)
-        await m._redis.aclose()
+        await client.delete(left_key, right_key, left_lock, right_lock)
+        await cache.close()
 
-asyncio.run(main())
+
+if __name__ == "__main__":
+    asyncio.run(main())

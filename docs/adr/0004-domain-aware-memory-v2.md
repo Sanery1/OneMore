@@ -2,7 +2,7 @@
 
 ## 背景
 
-在 [ADR-0003](0003-reuse-existing-processing.md) 中，健身改造第一阶段选择复用既有 `MemoryManager`（Redis 工作记忆列表 + ChromaDB 情景/画像）与 `core/conversation_state.py`，暂不更换存储或重构记忆生命周期。
+在 [ADR-0003](0003-reuse-existing-processing.md) 中，健身改造第一阶段选择复用旧版 Redis 工作记忆列表 + ChromaDB 情景/画像与会话状态合并逻辑，暂不更换存储或重构记忆生命周期。
 
 在针对健身问答、训练/营养多 Agent 与 8 个本地计算工具的专项审计及基线复现中，V0 记忆架构暴露出以下结构性缺陷，无法仅靠调参或改 Prompt 修复：
 
@@ -38,6 +38,6 @@
 
 ## 兼容与迁移策略
 
-- 保留 `ECHOMIND_MEMORY_VERSION` 开关（默认 `v2`，可选 `v0` 回退至既有 `MemoryManager`）用于对比评测与渐进切换；
+- 旧版 V0 记忆实现已随 B4 彻底下线，`POST /chat` 统一只走 Memory V2（`MemoryService`），不再提供 V0 回退开关；
 - 既有测试/Demo 环境中的旧 Redis/Chroma 个人记忆数据直接废弃，不编写旧画像迁移脚本；
 - 明确弃用“代问场景继续继承本人器械”的旧契约（原 `test_person_mentions_keep_previous_fitness_fields_until_new_task` 仅作 V0 兼容保留，V2 契约强制按主体帧隔离）。

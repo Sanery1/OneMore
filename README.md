@@ -199,7 +199,7 @@ docker compose --env-file ../EchoMind/.env up -d --build
 | `ANTHROPIC_API_KEY` | 必填，聊天、意图 LLM、摘要和 Judge 等使用的模型服务 Key。 |
 | `ANTHROPIC_BASE_URL` | Anthropic 兼容接口地址；留空时使用官方服务。 |
 | `ANTHROPIC_MODEL` | 当前服务支持的模型 ID，建议显式填写。 |
-| `ECHOMIND_MEMORY_VERSION` / `DATABASE_URL` | 记忆架构版本，默认 `v2`（PostgreSQL + pgvector 权威主库）；开发环境留空 `DATABASE_URL` 自动使用内存存储。 |
+| `DATABASE_URL` | Memory V2 PostgreSQL + pgvector 权威主库连接地址；开发环境留空时自动使用内存存储。 |
 | `REDIS_PASSWORD` / `REDIS_URL` | Redis 密码与连接地址，用于会话锁、幂等回执、热缓存和工具轨迹；Compose 自动注入容器网络地址。 |
 | `CHROMA_HOST` / `CHROMA_PORT` | Docker 使用 `chromadb:8000`；宿主机开发使用 `localhost:8001`。 |
 | `CHROMA_PERSIST_DIRECTORY` | development 无法连接远端 ChromaDB 时的本地存储路径；容器内为 `/app/data/chroma`。production 连接失败时中止启动。 |

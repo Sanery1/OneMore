@@ -13,7 +13,6 @@ from agents.agent_orchestrator import (
     RoutingDecision, TrainingAgent,
 )
 from agents.tools import build_shared_rag_tools
-from core.conversation_state import merge_state
 from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel
 from tooling.knowledge_base import KnowledgeBase
 from tooling.tool_manager import MCPToolManager, Tool, ToolResult
@@ -296,17 +295,16 @@ async def test_existing_upgrade_entry_uses_confirmed_business_urgency(message, i
     assert request.urgency is expected
 
 
-def test_entity_corrections_without_person_reset():
+def test_entity_extraction_handles_corrections_and_negations():
     rec = IntentRecognizer.__new__(IntentRecognizer)
-    state = merge_state({}, rec._extract_entities("我是新手，用杠铃练深蹲"), "training", "我用杠铃", "one")
-    corrected = "不是杠铃，是哑铃"
-    state = merge_state(state, rec._extract_entities(corrected), "training", corrected, "two")
-    assert state["entities"]["equipment"] == ["哑铃"]
-    state = merge_state(state, rec._extract_entities("没有哑铃"), "nutrition", "没有哑铃", "three")
-    assert not state["entities"]["equipment"]
-    state = merge_state(state, {}, "training", "换成帮我父亲问", "four")
-    assert state["entities"]["exercise_name"] == ["深蹲"]
-    assert state["entities"]["experience"] == ["新手"]
+    initial = rec._extract_entities("我是新手，用杠铃练深蹲")
+    assert initial["equipment"] == ["杠铃"]
+    assert initial["exercise_name"] == ["深蹲"]
+    assert initial["experience"] == ["新手"]
+    corrected = rec._extract_entities("不是杠铃，是哑铃")
+    assert corrected["equipment"] == ["哑铃"]
+    negated = rec._extract_entities("没有哑铃")
+    assert not negated.get("equipment")
 
 
 @pytest.mark.parametrize("field,old,new,message", [
@@ -319,9 +317,8 @@ def test_entity_corrections_without_person_reset():
 ])
 def test_explicit_corrections_replace_values_in_every_entity_field(field, old, new, message):
     rec = IntentRecognizer.__new__(IntentRecognizer)
-    before = merge_state({}, {field: [old]}, "training", "之前的背景", "one")
-    after = merge_state(before, rec._extract_entities(message), "training", message, "two")
-    assert after["entities"][field] == [new]
+    extracted = rec._extract_entities(message)
+    assert extracted[field] == [new]
 
 
 @pytest.mark.parametrize("message", ["杠铃和哑铃有什么区别", "我有哑铃，也有杠铃"])
