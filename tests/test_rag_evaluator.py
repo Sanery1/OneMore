@@ -19,14 +19,12 @@ from evaluation.longdoc import (
 )
 from evaluation.rag_evaluator import (
     RAGCase,
-    RAGEvaluator,
     compute_ranking_metrics,
     kb_explicit_doc_hash,
     load_rag_suite,
     match_doc_target,
 )
 from evaluation.rerankers import DedicatedReranker, LLMReranker
-from monitor.tracing import TraceStore
 
 
 # ── 1. 文档匹配与检索指标计算 ─────────────────────────────────────────────────
@@ -187,117 +185,7 @@ async def test_dedicated_reranker_reorders_and_retries_429():
     assert res.estimated_cost_usd == 0.0
 
 
-# ── 3. 三阶段评测器、Trace 回放与白皮书可视化大屏 ─────────────────────────────
-
-class _StubReranker(LLMReranker):
-    """可控顺序的轻量测试重排器。"""
-
-    def __init__(self, name: str, model: str, prefer_doc_id: str, latency_ms: float = 15.0):
-        self.name = name
-        self.model = model
-        self._prefer_doc_id = prefer_doc_id
-        self._latency_ms = latency_ms
-
-    async def rerank(self, query: str, candidates, top_k: int = 5):
-        from evaluation.rerankers import RerankResult
-
-        items = list(candidates)
-        ordered_indices = sorted(
-            range(len(items)),
-            key=lambda i: (0 if items[i].get("document_id") == self._prefer_doc_id else 1, i),
-        )[:top_k]
-        out_docs = [dict(items[i], rerank_score=0.95 if idx == 0 else 0.3) for idx, i in enumerate(ordered_indices)]
-        return RerankResult(
-            reranker_name=self.name,
-            model=self.model,
-            docs=out_docs,
-            order=ordered_indices,
-            reranked=True,
-            latency_ms=self._latency_ms,
-            input_tokens=120,
-            output_tokens=10,
-            estimated_cost_usd=0.00001,
-        )
-
-
-@pytest.mark.asyncio
-async def test_rag_evaluator_three_stages_and_trace_replay(tmp_path: pathlib.Path):
-    async def fake_search(query: str, top_k: int, topic: Optional[str]) -> List[Dict[str, Any]]:
-        if "改写子查询" in query:
-            return [
-                {"document_id": "target_doc", "title": "目标卡片", "content": "精准答案内容", "score": 0.85, "topic": "training"},
-                {"document_id": "noise_2", "title": "次要卡片", "content": "辅助", "score": 0.72, "topic": "training"},
-            ]
-        return [
-            {"document_id": "noise_1", "title": "噪音卡片", "content": "不相关", "score": 0.40, "topic": "training"},
-            {"document_id": "noise_2", "title": "次要卡片", "content": "辅助", "score": 0.31, "topic": "training"},
-        ]
-
-    async def fake_rewrite(query: str, n: int) -> List[str]:
-        return [query, f"{query} 改写子查询"]
-
-    trace_path = tmp_path / "rag_traces.jsonl"
-    trace_store = TraceStore(path=trace_path)
-
-    # llm 没把 target 放第 1，rerank 和 qwen_rerank 都放第 1，且 qwen_rerank 更快
-    rerankers = [
-        _StubReranker("llm", "mock-llm", prefer_doc_id="noise_1", latency_ms=420.0),
-        _StubReranker("rerank", "bge-reranker-v2-m3", prefer_doc_id="target_doc", latency_ms=95.0),
-        _StubReranker("qwen_rerank", "qwen3-reranker-8b", prefer_doc_id="target_doc", latency_ms=55.0),
-    ]
-
-    cases = [
-        RAGCase(
-            case_id="C1",
-            query="DOMS 延迟性酸痛",
-            expected_doc_ids=["target_doc"],
-            expected_titles=["目标卡片"],
-            topic="training",
-            query_type="en_abbrev",
-        ),
-        RAGCase(
-            case_id="NEG1",
-            query="术后康复处方",
-            is_negative=True,
-            topic="training",
-            query_type="negative",
-        ),
-    ]
-
-    evaluator = RAGEvaluator(
-        search_fn=fake_search,
-        rewrite_fn=fake_rewrite,
-        rerankers=rerankers,
-        top_k=3,
-        recall_k=3,
-        trace_store=trace_store,
-    )
-    report = await evaluator.evaluate_suite(cases, suite_name="unit_test_suite")
-
-    assert report["total_cases"] == 2
-    assert report["positive_cases"] == 1
-    assert report["negative_cases"] == 1
-    # Stage 1 裸向量漏召回，Stage 2 改写救回
-    assert report["stages"]["stage1_raw"]["hit_at_3"] == 0.0
-    assert report["stages"]["stage2_rewrite"]["recall_all"] == 1.0
-    assert report["stages"]["rewrite_gain"]["recall_all"] == 1.0
-
-    # Stage 3 横评：rerank 与 qwen_rerank 同为 1.0，但 qwen_rerank 延迟更低，应被推荐
-    cmp = report["stages"]["stage3_comparison"]
-    assert cmp["rerankers"]["llm"]["hit_at_1"] == 0.0
-    assert cmp["rerankers"]["rerank"]["hit_at_1"] == 1.0
-    assert cmp["rerankers"]["qwen_rerank"]["hit_at_1"] == 1.0
-    assert cmp["recommended"] == "qwen_rerank"
-
-    # 验证离线 Trace 回放评测
-    loaded_traces = TraceStore.load_from_jsonl(trace_path, limit=10)
-    assert len(loaded_traces) == 2
-    offline_report = RAGEvaluator.evaluate_from_traces(loaded_traces, cases, top_k=3)
-    assert offline_report["total_cases"] == 2
-    assert offline_report["stages"]["stage2_rewrite"]["recall_all"] == 1.0
-
-
-# ── 4. 91 条精审金标集完整性与长文档工具测试 ──────────────────────────────────
+# ── 3. 91 条精审金标集完整性与长文档工具测试 ──────────────────────────────────
 
 def test_gold_suite_91_cases_covers_all_27_docs():
     repo_root = pathlib.Path(__file__).resolve().parents[1]

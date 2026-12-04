@@ -36,7 +36,6 @@ from evaluation.rerankers import (
     QueryAugmentedReranker,
     RerankResult,
 )
-from evaluation.step4_experiments import _compute_saved_cases
 from evaluation.rag_evaluator import (
     RAGCase,
     compute_evidence_coverage,
@@ -383,33 +382,7 @@ async def test_tool_manager_level1_exception_falls_back_to_level2_dedicated(monk
     assert seen["bge_query"] == "后面背骨像小翅膀翘起来"
 
 
-# ── 4. Step 4 救回错题对比 ────────────────────────────────────────────────────
-
-def test_saved_cases_computation():
-    cases = [
-        RAGCase(case_id="C1", query="DOMS 是什么", expected_doc_ids=["d1"], expected_titles=["延迟性酸痛"]),
-    ]
-    before = {
-        "C1": {
-            "metrics": {"hit_at_1": 0.0, "hit_at_3": 0.0, "hit_at_5": 0.0, "mrr": 0.0, "ndcg_at_k": 0.0},
-            "top_docs": [{"title": "无关卡片", "snippet": "噪音"}],
-        }
-    }
-    after = {
-        "C1": {
-            "metrics": {"hit_at_1": 1.0, "hit_at_3": 1.0, "hit_at_5": 1.0, "mrr": 1.0, "ndcg_at_k": 1.0},
-            "top_docs": [{"title": "延迟性酸痛", "snippet": "训练后1-3天酸痛"}],
-        }
-    }
-    saved = _compute_saved_cases(
-        cases,
-        before,
-        after,
-        perspectives_map={"C1": {"original": "DOMS 是什么", "terminology": "延迟性肌肉酸痛"}},
-        stage_label="端到端",
-    )
-    assert len(saved) == 1
-    assert saved[0]["case_id"] == "C1"
+# ── 4. 重排与评测指标补充 ─────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio

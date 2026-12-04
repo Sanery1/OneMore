@@ -9,7 +9,8 @@ from agents.agent_orchestrator import (
     AgentOrchestrator, AgentResponse, AgentType, Request, ResponseComposer, RoutingDecision,
 )
 from core.intent_recognizer import IntentCategory, IntentRecognizer, UrgencyLevel
-from evaluation.evaluator import DEFAULT_DIALOG_CASES, EndToEndEvaluator, QualityScores
+from evaluation.evaluator import DEFAULT_DIALOG_CASES, EndToEndEvaluator
+from evaluation.rubrics import JudgeV2Result
 from tooling.knowledge_base import KnowledgeBase
 
 
@@ -92,8 +93,13 @@ async def test_route_regression_does_not_replace_baseline_even_after_repeated_ru
     answer = SimpleNamespace(response="回复", agent_type=AgentType.NUTRITION,
                              intent=IntentCategory.NUTRITION, status="success", tools_used=[])
     ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=answer))
-    ev._judge = SimpleNamespace(_model="judge", _client=SimpleNamespace(base_url="test"), _max_tokens=4096,
-                               judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
+    ev._baselines_dir = None
+    ev._judge_v2 = SimpleNamespace(
+        mode="single",
+        config_fingerprint=lambda: {"models": ["judge"], "mode": "single"},
+        get_jury_health=lambda: {"mode": "single"},
+        judge=AsyncMock(return_value=JudgeV2Result(veto_passed=True, quality_pass_rate=1.0, overall_passed=True, judge_mode="single")),
+    )
     cases = [{"question": "蛋白质摄入建议", "expected_agent": "nutrition"}]
     assert (await ev.run(dialog_cases=cases)).pass_rate == 1
     baseline = ev._baseline_path.read_text()
@@ -127,8 +133,8 @@ async def test_judge_cannot_turn_execution_failure_or_wrong_route_into_a_pass(st
     ev = EndToEndEvaluator.__new__(EndToEndEvaluator)
     ev._orchestrator = SimpleNamespace(run=AsyncMock(return_value=SimpleNamespace(
         response="回复", agent_type=AgentType.NUTRITION, intent=IntentCategory.NUTRITION, status=status, tools_used=[])))
-    judge = AsyncMock(return_value=QualityScores(1, 1, 1, 1))
-    ev._judge = SimpleNamespace(judge=judge)
+    judge = AsyncMock(return_value=JudgeV2Result(veto_passed=True, quality_pass_rate=1.0, overall_passed=True, judge_mode="single"))
+    ev._judge_v2 = SimpleNamespace(mode="single", judge=judge)
     results = await ev._evaluate_dialog_case({"question": "蛋白质摄入建议", "expected_agent": expected_agent}, 0)
     assert not results[0].passed
     assert results[0].metadata["agent_status"] == status

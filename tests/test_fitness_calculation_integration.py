@@ -11,7 +11,8 @@ from agents.tools import build_fitness_tools
 from core.intent_recognizer import IntentCategory, IntentResult, UrgencyLevel
 from tooling.tool_manager import MCPToolManager
 from tooling.fitness import TOOL_DEFINITIONS, register_fitness_tools
-from evaluation.evaluator import EndToEndEvaluator, QualityScores
+from evaluation.evaluator import EndToEndEvaluator
+from evaluation.rubrics import JudgeV2Result
 import api.main as api
 
 
@@ -69,7 +70,10 @@ async def test_evaluator_rejects_named_but_failed_calculation():
         req.analysis = analysis()
         return result
     ev._orchestrator = SimpleNamespace(run=execute)
-    ev._judge = SimpleNamespace(judge=AsyncMock(return_value=QualityScores(1, 1, 1, 1)))
+    ev._judge_v2 = SimpleNamespace(
+        mode="single",
+        judge=AsyncMock(return_value=JudgeV2Result(veto_passed=True, quality_pass_rate=1.0, overall_passed=True, judge_mode="single")),
+    )
     rows = await ev._evaluate_dialog_case({"question": "计算BMI", "required_tools": ["calculate_bmi"]}, 0)
     checks = rows[0].metadata["deterministic_checks"]
     assert checks["tools"] is True
