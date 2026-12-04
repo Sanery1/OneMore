@@ -218,7 +218,7 @@ def _compact_e2e_summary(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 def _measure_longdoc_storage_savings() -> Dict[str, Any]:
     """Deterministically measure parent_child sibling_stitch_v2 storage reduction on local long_docs."""
-    from evaluation.longdoc import load_long_documents_from_dir
+    from bench.longdoc import load_long_documents_from_dir
     from tooling.chunking import ParentChildChunker
 
     long_dir = ROOT / "data/eval/long_docs"
@@ -568,7 +568,7 @@ async def _run_key_ablations(
     load_dotenv(ROOT / ".env")
 
     from core.embeddings import EmbeddingProvider
-    from evaluation.rag_evaluator import (
+    from bench.metrics import (
         _aggregate_stage_metrics,
         _dedupe_docs,
         compute_ranking_metrics,
@@ -899,7 +899,7 @@ async def _run_mechanism_dataset(
       4. True end-to-end retrieval latency (recall + rewrite + rerank) + Wilson 95% CI + exact McNemar tests
     """
     from bench.stats import inject_distractors, mcnemar_exact, wilson_ci
-    from evaluation.rag_evaluator import (
+    from bench.metrics import (
         _aggregate_stage_metrics,
         _dedupe_docs,
         _percentile,
