@@ -107,12 +107,15 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert validation["attributes"]["citation_out_of_range"] == 1
 
 
-def test_uncited_sentence_is_unsupported_even_with_a_valid_reference_elsewhere():
+def test_uncited_sentence_is_omitted_even_with_a_valid_reference_elsewhere():
     from core.citations import check_citations
 
     checked = check_citations("第一句。[1] 第二句没有出处。[15]", 1, require_evidence=True)
     assert checked.cited == checked.out_of_range == 1
-    assert checked.unsupported
+    assert not checked.unsupported and checked.omitted == 1
+    assert checked.text == "第一句[1]。"
+    refusal = check_citations("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, require_evidence=True)
+    assert refusal.unsupported
 
 
 @pytest.mark.asyncio

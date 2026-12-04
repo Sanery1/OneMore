@@ -67,6 +67,7 @@ def _validate_citations(content: str, sources: list[RetrievedSource], *, require
         span.update_attributes({
             "source_count": len(sources), "cited": result.cited,
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
+            "omitted": result.omitted,
         })
         return result
 
@@ -1117,7 +1118,11 @@ class ResponseComposer:
                 comp_span.set_usage_from_response(response, model=self._model)
                 content = extract_text_content(response.content).strip()
                 if content:
-                    checked = _validate_citations(content, sources, require_evidence=bool(sources), stage="composer")
+                    checked = _validate_citations(
+                        content, sources,
+                        require_evidence=bool(sources) and not BaseAgent._needs_escalation(self, content),
+                        stage="composer",
+                    )
                     content = checked.text
                     out_of_range += checked.out_of_range
                     if checked.unsupported and not BaseAgent._needs_escalation(self, content):
@@ -1392,18 +1397,20 @@ class AgentOrchestrator:
         if req.intent is not None:
             req.intent_group = IntentRecognizer._intent_group(req.intent)
 
-        if self._needs_clarification(req):
+        outside_scope = req.intent == IntentCategory.OTHER and req.intent_confidence >= 0.5
+        if outside_scope or self._needs_clarification(req):
             result = OrchestratorResult(
                 request_id=req.request_id,
-                response="你想先了解训练、运动营养，还是日常活动方面的知识？",
+                response=ABSTAIN_TEXT if outside_scope else "你想先了解训练、运动营养，还是日常活动方面的知识？",
                 agent_type=AgentType.GENERAL,
                 intent=req.intent,
                 escalated=False,
                 latency_ms=(time.monotonic() - t0) * 1000,
                 agent_types=[AgentType.GENERAL],
                 primary_agent=AgentType.GENERAL,
-                routing_reason="低置信度 OTHER 意图，先澄清用户需求",
+                routing_reason="范围外请求" if outside_scope else "低置信度 OTHER 意图，先澄清用户需求",
                 routing_confidence=req.intent_confidence,
+                status="abstained" if outside_scope else "success",
             )
             self._record_tool_trace(result)
             return result
