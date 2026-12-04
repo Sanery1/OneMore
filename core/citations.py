@@ -2,6 +2,25 @@
 
 from dataclasses import dataclass
 from math import isfinite
+import re
+
+REFERENCE = re.compile(r"\[([+-]?[0-9]+)\]")
+CITATION_INSTRUCTION = (
+    "每个教材事实单独成句，在句末标注对应的 [n]。只使用本轮服务端提供的编号，"
+    "没有来源支持的内容不得陈述。不得自行创造编号、书名、论文、链接或机构名。"
+)
+
+
+def numbered_evidence(sources: list["RetrievedSource"], start: int = 1) -> list[dict[str, str]]:
+    return [
+        {"citation": f"[{index}]", "excerpt": source.excerpt}
+        for index, source in enumerate(sources, start)
+    ]
+
+
+def offset_references(text: str, count: int, offset: int) -> str:
+    mapping = {str(index): f"[{index + offset}]" for index in range(1, count + 1)}
+    return REFERENCE.sub(lambda match: mapping.get(match[1], match[0]), text)
 
 
 @dataclass(frozen=True)
