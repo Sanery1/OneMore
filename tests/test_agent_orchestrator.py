@@ -248,7 +248,7 @@ def test_concurrent_requests_keep_tool_traces_isolated():
                 if isinstance(last_content, list):
                     topic = "硬拉" if "硬拉" in str(last_content) else "深蹲"
                     await asyncio.sleep(0)
-                    return type("Response", (), {"content": [TextBlock(f"{topic} 解答完成")]})()
+                    return type("Response", (), {"content": [TextBlock(f"{topic} 解答完成。[1]")]})()
                 topic = "硬拉" if "硬拉" in str(last_content) else "深蹲"
                 await asyncio.sleep(0.01 if topic == "深蹲" else 0)
                 return type("Response", (), {"content": [ToolUseBlock(topic)]})()
@@ -265,13 +265,13 @@ def test_concurrent_requests_keep_tool_traces_isolated():
         )
 
     first, second = asyncio.run(run_both())
-    assert first.tool_traces[0]["input"] == {"query": "深蹲", "topic": "training"}
-    assert second.tool_traces[0]["input"] == {"query": "硬拉", "topic": "training"}
+    assert first.tool_traces[0]["input"] == {"query": "深蹲怎么练", "topic": "training"}
+    assert second.tool_traces[0]["input"] == {"query": "硬拉怎么练", "topic": "training"}
 
 
 class RagManager:
     async def search_with_rewrite(self, tool_name, query, top_k=5, topic=None):
-        return SimpleNamespace(success=True, data=[{"title": query, "content": query}], reranked=False, error="")
+        return SimpleNamespace(success=True, data=[{"title": query, "content": query, "parent_id": query, "score": .8}], reranked=False, error="")
 
 
 def test_composer_disables_thinking_and_uses_larger_token_budget():

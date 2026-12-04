@@ -317,7 +317,7 @@ class ChatResponse(BaseModel):
     intent_confidence: float = 0.0
     intent_source_scores: Dict[str, float] = Field(default_factory=dict)
     intent_embedding_source: str = "local-ngram"
-    status: Literal["success", "partial", "failed"] = "success"
+    status: Literal["success", "partial", "failed", "abstained"] = "success"
     retryable: bool = False
     error_code: Optional[str] = None
 

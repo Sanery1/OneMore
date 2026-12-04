@@ -43,7 +43,7 @@ from agents.tools import (
 )
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
 from core.citations import (
-    CITATION_INSTRUCTION, CitationCheck, RetrievedSource, check_citations,
+    ABSTAIN_TEXT, CITATION_INSTRUCTION, CitationCheck, RetrievedSource, check_citations,
     numbered_evidence, offset_references,
 )
 from core.llm_utils import extract_text_content
@@ -445,59 +445,59 @@ class BaseAgent:
         tool_traces: List[Dict[str, Any]] = []
         retrieved_sources: list[RetrievedSource] = []
         retrieval_required = self._requires_retrieval(req)
-        retrieval_attempted = False
-        evidence_available = False
-        retrieval_failed = False
         try:
             if retrieval_required and "search_knowledge_base" not in tools:
                 raise AgentCallError("健身知识工具尚未接入", tools_used, tool_traces)
-            for turn_idx in range(3):
-                request_kwargs: Dict[str, Any] = {
-                    "model": self._model,
-                    "max_tokens": self.profile.max_tokens,
-                    "temperature": self.profile.temperature,
-                    "system": self._build_system_prompt(req),
-                    "messages": messages,
-                }
-                if tools:
-                    request_kwargs["tools"] = [
-                        {
-                            "name": spec.name,
-                            "description": spec.description,
-                            "input_schema": spec.input_schema,
-                        }
-                        for spec in tools.values()
-                    ]
-                with start_span(
-                    f"llm_call:{self.agent_type.value}#{turn_idx + 1}",
-                    kind="llm_call",
-                    model=self._model,
-                    agent_type=self.agent_type.value,
-                    turn=turn_idx + 1,
-                    temperature=self.profile.temperature,
-                    max_tokens=self.profile.max_tokens,
-                ) as llm_span:
-                    resp = await asyncio.wait_for(
-                        self._client.messages.create(**request_kwargs),
-                        timeout=max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15)),
-                    )
-                    llm_span.set_usage_from_response(resp, model=self._model)
-                    tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
-                    llm_span.update_attributes({
-                        "llm_called": True,
-                        "stop_reason": getattr(resp, "stop_reason", None),
-                        "tool_use_count": len(tool_uses),
-                        "tool_use_names": [self._block_value(b, "name") for b in tool_uses],
-                        "output_text": extract_text_content(resp.content),
-                    })
+            for turn_idx in range(-int(retrieval_required), 3):
+                if turn_idx == -1:
+                    # Execute the existing tool before requesting an answer from the model.
+                    tool_uses = [{"type": "tool_use", "id": "server_knowledge_search",
+                                  "name": "search_knowledge_base", "input": {"query": req.message}}]
+                    assistant_content = tool_uses
+                else:
+                    request_kwargs: Dict[str, Any] = {
+                        "model": self._model,
+                        "max_tokens": self.profile.max_tokens,
+                        "temperature": self.profile.temperature,
+                        "system": self._build_system_prompt(req),
+                        "messages": messages,
+                    }
+                    if tools:
+                        request_kwargs["tools"] = [
+                            {
+                                "name": spec.name,
+                                "description": spec.description,
+                                "input_schema": spec.input_schema,
+                            }
+                            for spec in tools.values()
+                        ]
+                    with start_span(
+                        f"llm_call:{self.agent_type.value}#{turn_idx + 1}",
+                        kind="llm_call",
+                        model=self._model,
+                        agent_type=self.agent_type.value,
+                        turn=turn_idx + 1,
+                        temperature=self.profile.temperature,
+                        max_tokens=self.profile.max_tokens,
+                    ) as llm_span:
+                        resp = await asyncio.wait_for(
+                            self._client.messages.create(**request_kwargs),
+                            timeout=max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15)),
+                        )
+                        llm_span.set_usage_from_response(resp, model=self._model)
+                        tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
+                        llm_span.update_attributes({
+                            "llm_called": True,
+                            "stop_reason": getattr(resp, "stop_reason", None),
+                            "tool_use_count": len(tool_uses),
+                            "tool_use_names": [self._block_value(b, "name") for b in tool_uses],
+                            "output_text": extract_text_content(resp.content),
+                        })
+                    assistant_content = resp.content
                 if not tool_uses:
                     content = extract_text_content(resp.content).strip()
                     if not content:
                         raise AgentCallError("模型未返回有效回复", tools_used, tool_traces)
-                    if retrieval_required and not retrieval_attempted:
-                        messages.append({"role": "assistant", "content": resp.content})
-                        messages.append({"role": "user", "content": "本知识问题必须先实际调用知识检索工具，再依据结果回答。"})
-                        continue
                     missing = missing_calculations(req.analysis, tool_traces)
                     if missing and not self._needs_escalation(content):
                         failures = [t for t in tool_traces if (t.get("task_id"), t.get("tool_name")) in
@@ -511,13 +511,15 @@ class BaseAgent:
                         messages.append({"role": "user", "content": "请实际调用尚未成功的计算工具，不得口算或编造结果：" +
                                          ", ".join(f"{q.task_id}:{q.calculation_tool}" for q in missing)})
                         continue
-                    if retrieval_required and not evidence_available and not self._needs_escalation(content):
-                        notice = ("本次知识检索未能完成，以下是一般知识补充，尚未通过本次知识库核实。"
-                                  if retrieval_failed else
-                                  "本次知识库资料不足以支持以下内容，下面是一般知识补充，尚未通过本次知识库核实。")
-                        content = notice + "\n\n" + content
-                    checked = _validate_citations(content, retrieved_sources, require_evidence=retrieval_required,
-                                                  stage=self.agent_type.value)
+                    checked = _validate_citations(
+                        content, retrieved_sources,
+                        require_evidence=(retrieval_required or bool(retrieved_sources))
+                        and not self._needs_escalation(content),
+                        stage=self.agent_type.value,
+                    )
+                    if checked.unsupported:
+                        return AgentCallResult(ABSTAIN_TEXT, tools_used, tool_traces, "abstained",
+                                               citation_out_of_range=checked.out_of_range)
                     content = checked.text
                     summary = calculation_summary(tool_traces)
                     if summary and not self._needs_escalation(content):
@@ -534,7 +536,7 @@ class BaseAgent:
                         citation_out_of_range=checked.out_of_range,
                     )
 
-                messages.append({"role": "assistant", "content": resp.content})
+                messages.append({"role": "assistant", "content": assistant_content})
                 tool_results = []
                 for block in tool_uses:
                     name = self._block_value(block, "name")
@@ -562,13 +564,9 @@ class BaseAgent:
                         else:
                             try:
                                 self._validate_tool_input(spec, args)
-                                if retrieval_required and not retrieval_attempted and name != "search_knowledge_base":
-                                    if name not in TOOL_DEFINITIONS:
-                                        raise ValueError("知识问题必须先调用知识检索工具")
                                 if name == "search_knowledge_base":
                                     if args.get("topic") != req.knowledge_topic:
                                         raise ValueError("检索主题必须与当前专业任务一致")
-                                    retrieval_attempted = True
                                 if not spec.retry_safe:
                                     operation = json.dumps([name, args], sort_keys=True, ensure_ascii=True)
                                     if operation in req.unsafe_tool_calls:
@@ -615,11 +613,6 @@ class BaseAgent:
                         if not call_success:
                             tool_span.set_error(error_text or "tool_call_failed")
                     tool_latency_ms = (time.monotonic() - tool_t0) * 1000
-                    if name == "search_knowledge_base" and retrieval_attempted:
-                        evidence_available = evidence_available or bool(
-                            call_success and isinstance(result, dict) and result.get("success") and result.get("results"))
-                        if not call_success or (error_text and error_text != "检索未找到相关资料"):
-                            retrieval_failed = True
                     tool_traces.append(
                         {
                             "agent_type": self.agent_type.value,
@@ -650,6 +643,18 @@ class BaseAgent:
                         "is_error": not call_success or result_success is False,
                     })
                 messages.append({"role": "user", "content": tool_results})
+                if turn_idx == -1:
+                    minimum_score = _env_float("RAG_ABSTAIN_MIN_SCORE", 0.35)
+                    if not (-1.0 <= minimum_score <= 1.0):
+                        minimum_score = 0.35
+                    best_score = max((source.score for source in retrieved_sources), default=None)
+                    allowed = best_score is not None and best_score >= minimum_score
+                    with start_span("evidence_gate", kind="evidence_gate", allowed=allowed,
+                                    best_score=best_score, minimum_score=minimum_score):
+                        if not allowed:
+                            failed = not call_success or (error_text and error_text != "检索未找到相关资料")
+                            message = ("暂时无法完成教材检索，请稍后重试。" if failed else ABSTAIN_TEXT)
+                            return AgentCallResult(message, tools_used, tool_traces, "abstained")
 
             summary = calculation_summary(tool_traces)
             if (summary and not retrieval_required and not missing_calculations(req.analysis, tool_traces)
@@ -769,7 +774,7 @@ class BaseAgent:
 本系统支持用户明确要求的本地指标和算术计算。calculation任务先调用对应工具，使用角色输入中的task_id；缺参数或单位不明只追问，不猜值、不主动建立身体档案。参数只取用户明确提供或纠正的相关信息，不把不同人的数值拼接。
 纯计算无需知识检索；mixed任务还必须检索知识部分。多个计算可同轮调用，task_id必须一一对应。工具失败不能编造数值，函数返回的数值、单位、估算性质与限制不得改写。米/厘米、斤/公斤按明确单位转换，体脂公式性别变量不能猜测。
 先利用当前消息和已有对话信息；只在缺少必要信息时简短追问，不重复询问已有内容。
-知识问题先调用已有 search_knowledge_base 工具，问候、必要澄清和升级提示不强制检索。
+知识问题使用服务端预先提供的编号资料。问候、必要澄清和升级提示只处理对应事项。
 当用户仅更正前提条件（如更换器械、体重或目标）但尚未指定具体动作或具体问题时，简短确认新条件已更新并追问具体方向即可，不要检索，也不要复述或提前展开任何具体动作（包括上一轮曾提及的动作）的技术要点。
 资料相关且适用时依据资料解释；不相关、不能支持结论或适用条件不同的片段，不能当作该结论的证据。
 资料不足时说明教材未覆盖，不补写教材外知识。
@@ -1018,10 +1023,15 @@ class ResponseComposer:
             candidate_agents=[r.agent_type.value for r in responses],
             candidate_count=len(responses),
         ) as comp_span:
-            successful = [response for response in responses if response.success and response.content.strip()]
+            successful = [r for r in responses if r.success and r.status != "abstained" and r.content.strip()]
             out_of_range = sum(response.citation_out_of_range for response in responses)
             status = "success" if len(successful) == len(responses) and all(r.status == "success" for r in successful) else "partial"
             if not successful:
+                refusals = [r.content for r in responses if r.status == "abstained"]
+                if refusals:
+                    comp_span.update_attributes({"mode": "abstained", "llm_called": False, "status": "abstained"})
+                    return AgentCallResult("\n".join(dict.fromkeys(refusals)), status="abstained",
+                                           citation_out_of_range=out_of_range)
                 comp_span.update_attributes({"mode": "failed", "llm_called": False, "status": "failed"})
                 comp_span.set_error("all_agents_failed")
                 return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
@@ -1104,10 +1114,11 @@ class ResponseComposer:
                 if content:
                     checked = _validate_citations(content, sources, require_evidence=bool(sources), stage="composer")
                     content = checked.text
-                    if (any("知识库" in r.content and "补充" in r.content for r in successful)
-                            and not BaseAgent._needs_escalation(self, content)
-                            and not ("知识库" in content and "补充" in content)):
-                        content = "部分内容未得到本次知识库资料支持，相应内容属于一般知识补充。\n\n" + content
+                    out_of_range += checked.out_of_range
+                    if checked.unsupported and not BaseAgent._needs_escalation(self, content):
+                        comp_span.update_attributes({"mode": "abstained", "llm_called": True, "status": "abstained"})
+                        return AgentCallResult(ABSTAIN_TEXT, status="abstained",
+                                               citation_out_of_range=out_of_range)
                     final_status = "partial" if getattr(response, "stop_reason", None) == "max_tokens" else status
                     comp_span.update_attributes({
                         "mode": "llm_compose",
@@ -1117,7 +1128,7 @@ class ResponseComposer:
                         "output_text": content,
                     })
                     return AgentCallResult(content, status=final_status, retrieved_sources=sources,
-                                           citation_out_of_range=out_of_range + checked.out_of_range)
+                                           citation_out_of_range=out_of_range)
                 fallback_reason = "composer_empty_output"
             except Exception as ex:
                 logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
@@ -1467,6 +1478,12 @@ class AgentOrchestrator:
                 handoff = await self._execute(req, AgentType.ESCALATION)
                 composed = AgentCallResult(handoff.content, status=handoff.status)
                 escalated = True
+        if not escalated and composed.status not in {"failed", "abstained"}:
+            refusals = [f"{'训练' if r.agent_type == AgentType.TRAINING else '营养'}部分：{r.content}"
+                        for r in valid_responses if r.status == "abstained"]
+            if refusals:
+                composed.content += "\n\n" + "\n".join(dict.fromkeys(refusals))
+                composed.status = "partial"
         if len(valid_responses) != len(responses) and composed.status == "success":
             composed.status = "partial"
         tools_used = list(dict.fromkeys(
@@ -1485,7 +1502,7 @@ class AgentOrchestrator:
             summary = calculation_summary(tool_traces)
             if summary:
                 composed.content = summary
-        if missing and not escalated:
+        if missing and not escalated and composed.status != "abstained":
             composed.status = "partial" if tool_traces else "failed"
             composed.content += "\n\n未完成计算：" + "、".join(q.text for q in missing)
         result = OrchestratorResult(

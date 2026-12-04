@@ -44,24 +44,34 @@ def agent_with_search(responses, result):
     return agent, client, manager
 
 
+def evidence(score=.8):
+    return ToolResult(True, [{"title": "教材", "parent_id": "parent-strength",
+                              "content": "肌力资料", "score": score}], "knowledge_search")
+
+
 @pytest.mark.asyncio
-async def test_direct_model_answer_cannot_skip_actual_retrieval():
-    agent, client, manager = agent_with_search(
-        [text("未检索就答"), search(), text("依据资料解释肌力")],
-        SimpleNamespace(success=True, data=[{"content": "肌力资料"}], error="", reranked=False))
+async def test_model_gets_numbered_evidence_after_server_retrieval():
+    agent, client, manager = agent_with_search([], evidence())
+
+    async def answer(**kwargs):
+        manager.search_with_rewrite.assert_awaited_once_with(
+            "knowledge_search", "肌力训练是什么", top_k=5, topic="training")
+        assert '"citation": "[1]"' in kwargs["messages"][-1]["content"][0]["content"]
+        return text("依据资料解释肌力。[1]")
+
+    client.messages.create.side_effect = answer
     result = await agent.handle(req())
-    assert result.success and result.content == "依据资料解释肌力"
-    manager.search_with_rewrite.assert_awaited_once_with("knowledge_search", "肌力", top_k=5, topic="training")
-    assert all("tool_choice" not in call.kwargs for call in client.messages.create.call_args_list)
+    assert result.status == "success" and result.content == "依据资料解释肌力。[1]"
     assert result.tool_traces[0]["input"]["topic"] == "training"
 
 
 @pytest.mark.asyncio
-async def test_model_skipping_retrieval_does_not_produce_success_with_automatic_tools():
-    agent, _, manager = agent_with_search([text("跳过检索")] * 3, SimpleNamespace())
+async def test_uncited_generated_answer_is_replaced_by_refusal():
+    agent, _, manager = agent_with_search([text("跳过引用")], evidence())
     result = await agent.handle(req())
-    assert not result.success
-    manager.search_with_rewrite.assert_not_awaited()
+    assert result.status == "abstained" and "教材未覆盖" in result.content
+    assert not result.retrieved_sources
+    manager.search_with_rewrite.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -70,41 +80,43 @@ async def test_model_skipping_retrieval_does_not_produce_success_with_automatic_
     (TrainingAgent, IntentCategory.TRAINING),
     (NutritionAgent, IntentCategory.NUTRITION),
 ])
-async def test_automatic_tool_selection_works_with_thinking_and_still_requires_actual_search(agent_class, intent):
-    replies = iter([text("先直接回答"), search(), text("检索之后的回答")])
+async def test_generation_does_not_force_provider_tool_choice(agent_class, intent):
     async def provider(**kwargs):
-        if kwargs.get("tool_choice", {}).get("type") in {"tool", "any"}:
-            raise ValueError("Thinking mode does not support this tool_choice")
-        assert "extra_body" not in kwargs
-        return next(replies)
+        assert "tool_choice" not in kwargs and "extra_body" not in kwargs
+        return text("检索之后的回答。[1]")
+
     client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=provider)))
-    manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=SimpleNamespace(
-        success=True, data=[{"content": "主题资料"}], error="", reranked=False)))
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=evidence()))
     agent = agent_class(client, "test")
     agent.set_shared_tools(build_shared_rag_tools(manager))
     result = await agent.handle(req(intent=intent, intent_group=IntentRecognizer._intent_group(intent)))
-    assert result.success and result.content == "检索之后的回答"
-    assert client.messages.create.await_count == 3
+    assert result.status == "success"
+    client.messages.create.assert_awaited_once()
     manager.search_with_rewrite.assert_awaited_once()
     assert result.tools_used == ["search_knowledge_base"]
 
 
 @pytest.mark.asyncio
 async def test_model_cannot_switch_knowledge_topic():
-    agent, _, manager = agent_with_search([search("nutrition"), text("答复"), text("答复")], SimpleNamespace())
+    agent, _, manager = agent_with_search([search("nutrition"), text("答复。[1]")], evidence())
     result = await agent.handle(req())
-    assert not result.success
-    manager.search_with_rewrite.assert_not_awaited()
-    assert not result.tool_traces[0]["success"]
+    assert result.status == "success"
+    manager.search_with_rewrite.assert_awaited_once()
+    assert not result.tool_traces[1]["success"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error,notice", [("检索未找到相关资料", "资料不足"), ("服务超时", "检索未能完成")])
-async def test_empty_evidence_and_service_failure_have_different_notices(error, notice):
-    agent, _, _ = agent_with_search([search(), text("一般知识解释")],
-        SimpleNamespace(success=False, data=[], error=error, reranked=False))
-    result = await agent.handle(req())
-    assert result.success and notice in result.content and "一般知识补充" in result.content
+@pytest.mark.parametrize("result,notice", [
+    (ToolResult(False, [], "knowledge_search", error="检索未找到相关资料"), "教材未覆盖"),
+    (ToolResult(False, [], "knowledge_search", error="服务超时"), "无法完成教材检索"),
+    (evidence(.1), "教材未覆盖"),
+])
+async def test_evidence_gate_refuses_before_generation(result, notice):
+    agent, model, _ = agent_with_search([], result)
+    refusal = await agent.handle(req())
+    assert refusal.status == "abstained" and notice in refusal.content
+    assert not refusal.retrieved_sources and agent.stats.success == 0
+    model.messages.create.assert_not_awaited()
 
 
 @pytest.mark.parametrize("message,intent,entities", [

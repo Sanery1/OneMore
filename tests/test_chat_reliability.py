@@ -92,11 +92,7 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
         return_value=ToolResult(True, [doc], "knowledge_search")
     ))
     orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
-    model.messages.create.side_effect = [
-        SimpleNamespace(content=[{"type": "tool_use", "id": "search-1", "name": "search_knowledge_base",
-                                  "input": {"query": "蛋白粉摄入建议"}}]),
-        text_response("这是教材原文。[1][999]"),
-    ]
+    model.messages.create.return_value = text_response("这是教材原文。[1][999]")
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
     logged_docs = next(span["attributes"]["output"]["results"] for span in trace["spans"]

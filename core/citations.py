@@ -5,6 +5,7 @@ from math import isfinite
 import re
 
 REFERENCE = re.compile(r"\[([+-]?[0-9]+)\]")
+ABSTAIN_TEXT = "教材未覆盖这方面内容。你可以换个问法，或补充想了解的动作、饮食场景和具体条件。"
 _REFS_AFTER_SENTENCE = re.compile(r"([。！？!?；;])([ \t]*(?:\[[0-9]+\][ \t]*)+)")
 _SENTENCE = re.compile(r"[。！？!?；;\n]+|(?<=\.)[ \t]+")
 _FREEFORM_SOURCE = re.compile(r"https?://|www\.|《[^》]+》|\]\(", re.IGNORECASE)

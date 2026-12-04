@@ -114,10 +114,11 @@ async def test_missing_and_failed_tools_cannot_be_reported_as_complete():
 
 @pytest.mark.asyncio
 async def test_mixed_task_still_requires_retrieval():
-    agent, manager, _ = agent_with([response(call(height_cm=180, weight_kg=75),
-        {"type": "tool_use", "id": "search", "name": "search_knowledge_base", "input": {"query": "BMI局限"}}),
-        text("BMI不能独立代表体脂。")])
-    manager.search_with_rewrite = AsyncMock(return_value=ToolResult(True, [{"content": "BMI限制"}], "knowledge_search"))
+    agent, manager, _ = agent_with([response(call(height_cm=180, weight_kg=75)),
+        text("BMI不能独立代表体脂。[1]")])
+    manager.search_with_rewrite = AsyncMock(return_value=ToolResult(True, [
+        {"title": "教材", "parent_id": "bmi", "content": "BMI不能独立代表体脂。", "score": .8},
+    ], "knowledge_search"))
     result = await agent.handle(request(analysis(kind="mixed")))
     assert result.status == "success" and "23.15" in result.content
     manager.search_with_rewrite.assert_awaited_once()

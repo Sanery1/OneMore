@@ -480,15 +480,15 @@ async def test_multi_user_concurrency_and_parallel_dual_agent_parent_isolation(t
             for m in msgs
         )
         if not system:
-            return _text_resp("综合回复：训练方面注重深蹲动作规范，营养方面注重练后蛋白与碳水补充。", 340, 95)
+            return _text_resp("训练方面注重深蹲动作规范[1]。营养方面注重练后蛋白与碳水补充[3]。", 340, 95)
         if "训练指导角色" in system:
             if not has_tool_result:
                 return _tool_use_resp("tu-train", "search_knowledge_base", {"query": "深蹲怎么练", "top_k": 2, "topic": "training"}, 210, 45)
-            return _text_resp("训练回复：深蹲需保持脊柱中立，核心绷紧。", 420, 88)
+            return _text_resp("训练回复：深蹲需保持脊柱中立，核心绷紧[1]。", 420, 88)
         if "运动营养角色" in system:
             if not has_tool_result:
                 return _tool_use_resp("tu-nutr", "search_knowledge_base", {"query": "训练后吃什么", "top_k": 2, "topic": "nutrition"}, 215, 46)
-            return _text_resp("营养回复：训练后建议补充适量蛋白质和碳水。", 430, 92)
+            return _text_resp("营养回复：训练后建议补充适量蛋白质和碳水[1]。", 430, 92)
         return _text_resp("通用回复", 150, 40)
 
     fake_client = SimpleNamespace(messages=SimpleNamespace(create=mock_agent_llm))
