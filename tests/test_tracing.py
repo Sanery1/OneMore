@@ -475,10 +475,7 @@ async def test_multi_user_concurrency_and_parallel_dual_agent_parent_isolation(t
         system = kwargs.get("system", "")
         msgs = kwargs.get("messages", [])
         await asyncio.sleep(0.012)
-        has_tool_result = any(
-            isinstance(m.get("content"), list) and any(isinstance(b, dict) and b.get("type") == "tool_result" for b in m["content"])
-            for m in msgs
-        )
+        has_tool_result = any("[服务端编号教材资料]" in str(m.get("content")) for m in msgs)
         if not system:
             return _text_resp("训练方面注重深蹲动作规范[1]。营养方面注重练后蛋白与碳水补充[3]。", 340, 95)
         if "训练指导角色" in system:

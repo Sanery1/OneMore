@@ -56,7 +56,15 @@ async def test_model_gets_numbered_evidence_after_server_retrieval():
     async def answer(**kwargs):
         manager.search_with_rewrite.assert_awaited_once_with(
             "knowledge_search", "肌力训练是什么", top_k=5, topic="training")
-        assert '"citation": "[1]"' in kwargs["messages"][-1]["content"][0]["content"]
+        blocks = kwargs["messages"][-1]["content"]
+        assert all(block["type"] == "text" for block in blocks)
+        assert '"citation": "[1]"' in blocks[1]["text"]
+        assert not any(
+            block["type"] == "tool_use"
+            for message in kwargs["messages"] if message["role"] == "assistant"
+            and isinstance(message["content"], list)
+            for block in message["content"]
+        )
         return text("依据资料解释肌力。[1]")
 
     client.messages.create.side_effect = answer

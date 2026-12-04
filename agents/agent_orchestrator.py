@@ -453,7 +453,6 @@ class BaseAgent:
                     # Execute the existing tool before requesting an answer from the model.
                     tool_uses = [{"type": "tool_use", "id": "server_knowledge_search",
                                   "name": "search_knowledge_base", "input": {"query": req.message}}]
-                    assistant_content = tool_uses
                 else:
                     request_kwargs: Dict[str, Any] = {
                         "model": self._model,
@@ -493,7 +492,6 @@ class BaseAgent:
                             "tool_use_names": [self._block_value(b, "name") for b in tool_uses],
                             "output_text": extract_text_content(resp.content),
                         })
-                    assistant_content = resp.content
                 if not tool_uses:
                     content = extract_text_content(resp.content).strip()
                     if not content:
@@ -536,7 +534,8 @@ class BaseAgent:
                         citation_out_of_range=checked.out_of_range,
                     )
 
-                messages.append({"role": "assistant", "content": assistant_content})
+                if turn_idx >= 0:
+                    messages.append({"role": "assistant", "content": resp.content})
                 tool_results = []
                 for block in tool_uses:
                     name = self._block_value(block, "name")
@@ -642,7 +641,6 @@ class BaseAgent:
                         ),
                         "is_error": not call_success or result_success is False,
                     })
-                messages.append({"role": "user", "content": tool_results})
                 if turn_idx == -1:
                     minimum_score = _env_float("RAG_ABSTAIN_MIN_SCORE", 0.35)
                     if not (-1.0 <= minimum_score <= 1.0):
@@ -655,6 +653,13 @@ class BaseAgent:
                             failed = not call_success or (error_text and error_text != "检索未找到相关资料")
                             message = ("暂时无法完成教材检索，请稍后重试。" if failed else ABSTAIN_TEXT)
                             return AgentCallResult(message, tools_used, tool_traces, "abstained")
+                    # The server search has no model-issued tool use or signed thinking block.
+                    messages[-1]["content"] = [
+                        {"type": "text", "text": messages[-1]["content"]},
+                        {"type": "text", "text": "[服务端编号教材资料]\n" + tool_results[0]["content"]},
+                    ]
+                else:
+                    messages.append({"role": "user", "content": tool_results})
 
             summary = calculation_summary(tool_traces)
             if (summary and not retrieval_required and not missing_calculations(req.analysis, tool_traces)
