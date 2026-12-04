@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form, Qu
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
-from core.citations import RetrievedSource
+from core.citations import RetrievedSource, check_citations
 
 load_dotenv()
 
@@ -296,6 +296,20 @@ class ChatRequest(BaseModel):
     conv_id:     Optional[str] = None
 
 
+class SourceRef(BaseModel):
+    doc_title: str
+    heading_path: str
+    parent_id: str
+    excerpt: str
+    score: float
+    index: int
+
+
+class CitationStats(BaseModel):
+    cited: int = 0
+    out_of_range: int = 0
+
+
 class ChatResponse(BaseModel):
     conv_id:     str
     request_id:  str = ""
@@ -313,6 +327,9 @@ class ChatResponse(BaseModel):
     latency_ms:  float
     knowledge_used: bool = False
     retrieved_sources: List[RetrievedSource] = Field(default_factory=list)
+    sources: List[SourceRef] = Field(default_factory=list)
+    abstained: bool = False
+    citation_stats: CitationStats = Field(default_factory=CitationStats)
     entities: Dict[str, List[str]] = Field(default_factory=dict)
     intent_confidence: float = 0.0
     intent_source_scores: Dict[str, float] = Field(default_factory=dict)
@@ -585,6 +602,11 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
 
                     # 8. 执行编排
                     result = await _orchestrator.run(orch_req)
+                    sources = [
+                        SourceRef(doc_title=src.doc_title, heading_path=src.heading_path, parent_id=src.parent_id,
+                                  excerpt=src.excerpt, score=src.score, index=index)
+                        for index, src in enumerate(result.retrieved_sources, 1)
+                    ]
 
                     response = ChatResponse(
                         conv_id=conv_id,
@@ -603,6 +625,12 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
                         latency_ms=round((time.monotonic() - started) * 1000, 1),
                         knowledge_used=any(t.get("tool_name") == "search_knowledge_base" and t.get("result_success") is True for t in result.tool_traces),
                         retrieved_sources=result.retrieved_sources,
+                        sources=sources,
+                        abstained=result.status == "abstained",
+                        citation_stats=CitationStats(
+                            cited=check_citations(result.response, len(sources), require_evidence=False).cited,
+                            out_of_range=result.citation_out_of_range,
+                        ),
                         entities=orch_req.entities,
                         intent_confidence=round(intent_result.confidence, 4),
                         intent_source_scores=intent_result.source_scores,

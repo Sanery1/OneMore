@@ -325,12 +325,14 @@ docker compose up -d --force-recreate echomind
 | `intent_confidence`、`intent_source_scores` | 排查三路识别结果。 |
 | `primary_agent`、`supporting_agents`、`routing_reason` | 了解主辅 Agent 的选择和路由依据。 |
 | `tools_used`、`knowledge_used` | 查看工具使用情况；后者仅在知识库工具实际成功时为 true。 |
+| `sources`、`retrieved_sources` | 用 `sources[].index` 查找答案里的 `[n]`。条目包含文档标题 `doc_title`、章节 `heading_path`、父块 `parent_id`、原文 `excerpt` 和原始相似度 `score`。`retrieved_sources` 给出同一批证据的无编号视图。 |
+| `abstained`、`citation_stats` | `abstained=true` 表示拒答。 `cited` 是最终答案中合法编号的出现次数，`out_of_range` 是本轮剔除的越界编号次数。 |
 | `intent_embedding_source` | 确认本次向量分支使用在线模型还是本地 n-gram。 |
-| `status` | `success` 为完整回复，`partial` 表示回复截断或仅部分 Agent 成功，`failed` 为执行失败。 |
+| `status` | `success` 为完整回复，`partial` 表示回复截断或仅部分问题有结果，`failed` 为执行失败，`abstained` 为教材拒答（HTTP 200）。 |
 | `retryable`、`error_code` | 执行失败返回 HTTP 503；仅 `retryable=true` 时可以复用请求 ID 重新执行。 |
 | `latency_ms` | 从进入聊天处理、等待会话锁到生成回复的耗时；完整 HTTP 耗时（含存储提交）见 `Server-Timing` 响应头。 |
 
-聊天总超时为 50 秒。同一会话串行处理，不同会话可并行；用户和助手消息一起写入 Redis。后台记忆压缩与画像更新不阻塞回复返回。
+教材问答在生成前检查检索证据。没有候选或最高原始相似度低于 `RAG_ABSTAIN_MIN_SCORE`（默认 `0.35`）时，服务端直接返回拒答。聊天总超时为 50 秒。同一会话串行处理，不同会话可并行；用户和助手消息一起写入 Redis。后台记忆压缩与画像更新不阻塞回复返回。
 
 失败回执不会写入正常对话历史。可安全重试的失败在复用原 ID 时重新执行；成功和部分成功的回执直接返回。可能修改数据的工具执行前会保存不可重放标记，超时或连接中断后需要先核验业务结果，避免重复操作。自定义副作用工具必须将 `AgentToolSpec.retry_safe` 设置为 `false`。
 
@@ -458,7 +460,7 @@ queued -> running -> completed
 
 | 接口 | 用途 |
 |---|---|
-| `GET /trace/full` | 返回完整嵌套 `RequestTrace` JSON（支持线上 `/chat` 与离线评测隔离）。 |
+| `GET /trace/full` | 返回完整嵌套 `RequestTrace` JSON。教材问答的 `evidence_gate` 展示阈值判定，`citation_validation` 展示引用校验及越界次数。 |
 | `GET /trace/tool/{request_id}` / `GET /trace/tools` | 查看路由和工具轨迹。 |
 | `GET /metrics` | Prometheus 指标（抓取配置在 `config/prometheus.yml`）。 |
 

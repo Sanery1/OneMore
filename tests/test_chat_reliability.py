@@ -99,6 +99,9 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
                        if span["name"] == "tool:search_knowledge_base")
     assert result["retrieved_sources"][0]["parent_id"] == logged_docs[0]["parent_id"] == "parent-17"
     assert result["retrieved_sources"][0]["excerpt"] == doc["content"]
+    assert result["sources"][0] == {**result["retrieved_sources"][0], "index": 1}
+    assert not result["abstained"]
+    assert result["citation_stats"] == {"cited": 1, "out_of_range": 1}
     assert "[1]" in result["response"] and "[999]" not in result["response"]
     validation = next(span for span in trace["spans"] if span["name"] == "citation_validation")
     assert validation["attributes"]["citation_out_of_range"] == 1
@@ -110,6 +113,27 @@ def test_uncited_sentence_is_unsupported_even_with_a_valid_reference_elsewhere()
     checked = check_citations("第一句。[1] 第二句没有出处。[15]", 1, require_evidence=True)
     assert checked.cited == checked.out_of_range == 1
     assert checked.unsupported
+
+
+@pytest.mark.asyncio
+async def test_chat_returns_distinct_abstention_without_generating(services, monkeypatch):
+    from agents.agent_orchestrator import BaseAgent
+    from agents.tools import build_shared_rag_tools
+    from tooling.tool_manager import ToolResult
+
+    _, orch, model, http = services
+    monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: True)
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(
+        return_value=ToolResult(False, [], "knowledge_search", error="检索未找到相关资料")
+    ))
+    orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
+    response = await http.post("/chat", json=body())
+    assert response.status_code == 200
+    result = response.json()
+    assert result["status"] == "abstained" and result["abstained"]
+    assert result["sources"] == [] and result["citation_stats"] == {"cited": 0, "out_of_range": 0}
+    assert "教材未覆盖这方面内容" in result["response"]
+    model.messages.create.assert_not_awaited()
 
 
 @pytest.mark.asyncio
