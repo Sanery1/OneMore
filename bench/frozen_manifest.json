@@ -4,6 +4,15 @@
   "frozen_at": "2026-12-02T18:21:18.802688+00:00",
   "frozen_commit": "37232b6",
   "tracked_files": {
+    "data/eval/suites/citation_v1.json": {
+      "sha256": "32e2c15f92a55244263fa4f3f2a9bddef6cc92fdc04b36ff9d381993d4ff3928",
+      "bytes_lf": 2610,
+      "counts": {
+        "cases": 8,
+        "positive": 5,
+        "negative": 3
+      }
+    },
     "data/eval/suites/e2e_fitness_v1.json": {
       "sha256": "3cfaa6fc776e6a2ad62bb1b99fce0e15fae27df2bb0398c004e7cbbfa62e2a37",
       "bytes_lf": 44131,

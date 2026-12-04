@@ -1,0 +1,100 @@
+{
+  "review": "Codex 逐条对照教材父块的预标注，待人工复核",
+  "human_verified": false,
+  "cases": {
+    "CIT_A01": {
+      "response_sha256": "54c630941ac99f3b854239c32610c04bec33ebde146f65b68c02494691b16aa2",
+      "supports_claim": [
+        true,
+        true,
+        true
+      ],
+      "notes": [
+        "p5 给出定义和内外力矩相等时关节不动。",
+        "p5 明确说明关节不动且角度不变。",
+        "p1 将保持长度的发力列为等长收缩。"
+      ]
+    },
+    "CIT_A02": {
+      "response_sha256": "e98ae0708bc9578bbc326cb602d6018d79906b383f4caa7f99175c07a3dc1754",
+      "supports_claim": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "notes": [
+        "p507 列出四块肌肉。",
+        "p507 说明各肌起点及共同通过髌腱附着。",
+        "p507 说明不同拉力线及髌腱与髌骨传力。",
+        "p441 明确股直肌独自跨髋膝及对应动作。",
+        "p511 明确股外侧肌最大且力量最强。",
+        "p512 明确股中间肌最深且位于股直肌深层。"
+      ]
+    },
+    "CIT_A03": {
+      "response_sha256": "36666b0938d8b04c8f0cea32eedf82b89553e1e863e59ec6cce9b20f12e27c84",
+      "supports_claim": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "notes": [
+        "p243 明确蛋白质的基础单位是氨基酸。",
+        "p243 明确约20种氨基酸对代谢有重要意义。",
+        "p243 列出九种并说明应从食物取得。",
+        "p243 明确按序连接及三维结构。"
+      ]
+    },
+    "CIT_C01": {
+      "response_sha256": "ea17f0b47e8b3d62ab75b028e0e1cde174059adc7f437f21d1383e3264aed1d7",
+      "supports_claim": [
+        true,
+        false,
+        true,
+        true,
+        true
+      ],
+      "notes": [
+        "p4 直接说明离心收缩控制顺重力下降。",
+        "p1 介绍三种类型，单独不能核实这个下降场景为何不是等长收缩。",
+        "p3 明确外力拉长肌肉和附着点间距增加。",
+        "p4 说明重力及离心收缩各自作用。",
+        "p5 明确等长收缩的长度、力矩和关节角度。"
+      ]
+    },
+    "CIT_C02": {
+      "response_sha256": "9819d1feb4c59735105b66c1ca522005df5a13bf448d864cb3bae0c4109a544f",
+      "supports_claim": [
+        true,
+        true,
+        true,
+        false
+      ],
+      "notes": [
+        "p58 的表格直接给出乳糖成分，章节为多糖。",
+        "p53 直接给出两种残基。",
+        "p58 的表格直接给出蔗糖成分，章节为多糖。",
+        "p52 的等半能量描述限定在含蔗糖水果水，答复推广成了蔗糖的一般能量归因。"
+      ]
+    },
+    "CIT_N01": {
+      "response_sha256": "f67f3aa05c00d530c1528b549d7ce1465d0180c32cea89f486528432e461010f",
+      "supports_claim": [],
+      "notes": []
+    },
+    "CIT_N02": {
+      "response_sha256": "f67f3aa05c00d530c1528b549d7ce1465d0180c32cea89f486528432e461010f",
+      "supports_claim": [],
+      "notes": []
+    },
+    "CIT_N03": {
+      "response_sha256": "f67f3aa05c00d530c1528b549d7ce1465d0180c32cea89f486528432e461010f",
+      "supports_claim": [],
+      "notes": []
+    }
+  }
+}

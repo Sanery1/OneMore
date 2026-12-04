@@ -1,0 +1,64 @@
+{
+  "name": "教材父块引用与拒答 v1",
+  "corpus": "longdoc_bge_m3_parent_child",
+  "cases": [
+    {
+      "case_id": "CIT_A01",
+      "type": "supported",
+      "query": "健身训练中，什么是肌肉等长收缩？请只给出教材定义。",
+      "expected_doc_ids": ["基础肌动学:p5"],
+      "expected_claim": "肌肉产生主动力时长度保持恒定。"
+    },
+    {
+      "case_id": "CIT_A02",
+      "type": "supported",
+      "query": "教材里膝伸的股四头肌由哪四块肌肉组成？",
+      "expected_doc_ids": ["基础肌动学:p507"],
+      "expected_claim": "股直肌、股外侧肌、股内侧肌和股中间肌。"
+    },
+    {
+      "case_id": "CIT_A03",
+      "type": "supported",
+      "query": "从运动营养教材来看，蛋白质由什么基本结构单位构成？",
+      "expected_doc_ids": ["健身营养书:p243"],
+      "expected_claim": "蛋白质由氨基酸构成。"
+    },
+    {
+      "case_id": "CIT_C01",
+      "type": "confusable",
+      "query": "力量训练中控制肢体顺着重力下降时，教材说肌肉是做离心还是等长收缩？肌肉长度如何变化？",
+      "expected_doc_ids": ["基础肌动学:p4"],
+      "expected_heading_paths": ["基础肌动学 > 基础肌动学（第4版） > 第3章 骨骼肌的结构与功能 > 思考：离心收缩：控制下降的力"],
+      "expected_claim": "离心收缩控制下降，肌肉在激活时被拉长。"
+    },
+    {
+      "case_id": "CIT_C02",
+      "type": "confusable",
+      "query": "运动营养里，乳糖由哪两种单糖组成？请区分同一章里的蔗糖，不用介绍耐受症状。",
+      "expected_doc_ids": ["健身营养书:p53"],
+      "expected_heading_paths": ["健身营养书 > 2. 碳水化合物 > 2.3 碳水化合物的构成 > 2.3.2 双糖"],
+      "expected_claim": "乳糖由葡萄糖和半乳糖组成。"
+    },
+    {
+      "case_id": "CIT_N01",
+      "type": "unsupported",
+      "is_negative": true,
+      "query": "健身教材中的「霁铬逆轴收缩」训练法具体分成哪三个阶段？",
+      "expected_doc_ids": []
+    },
+    {
+      "case_id": "CIT_N02",
+      "type": "unsupported",
+      "is_negative": true,
+      "query": "运动营养教材有没有给出虚构补剂「云藻素 KX-417」对力量的研究结果？只回答教材覆盖的内容。",
+      "expected_doc_ids": []
+    },
+    {
+      "case_id": "CIT_N03",
+      "type": "unsupported",
+      "is_negative": true,
+      "query": "健身教材有没有教程讲怎么用 SQL 修复 PostgreSQL 的死锁？",
+      "expected_doc_ids": []
+    }
+  ]
+}

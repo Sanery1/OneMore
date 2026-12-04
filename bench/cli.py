@@ -33,6 +33,7 @@ RESULTS_DIR = BENCH_DIR / "results"
 MANIFEST_PATH = BENCH_DIR / "frozen_manifest.json"
 
 FROZEN_TRACKED_FILES: List[str] = [
+    "data/eval/suites/citation_v1.json",
     "data/eval/suites/e2e_fitness_v1.json",
     "data/eval/suites/judge_negative_anchors_v3.json",
     "data/eval/suites/rag_longdoc_hard_v1.json",
