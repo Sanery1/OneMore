@@ -77,6 +77,35 @@ def body(message="蛋白粉摄入建议", request_id="one", conv_id="c"):
 
 
 @pytest.mark.asyncio
+async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monkeypatch):
+    from agents.agent_orchestrator import BaseAgent
+    from agents.tools import build_shared_rag_tools
+    from monitor.tracing import TraceStore
+    from tooling.tool_manager import ToolResult
+
+    _, orch, model, http = services
+    monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: True)
+    orch._trace_store = TraceStore()
+    doc = {"title": "运动营养教材", "heading_path": "营养 > 蛋白质", "parent_id": "parent-17",
+           "content": "这是教材原文。", "score": .8}
+    manager = SimpleNamespace(search_with_rewrite=AsyncMock(
+        return_value=ToolResult(True, [doc], "knowledge_search")
+    ))
+    orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
+    model.messages.create.side_effect = [
+        SimpleNamespace(content=[{"type": "tool_use", "id": "search-1", "name": "search_knowledge_base",
+                                  "input": {"query": "蛋白粉摄入建议"}}]),
+        text_response("这是教材原文。[1]"),
+    ]
+    result = (await http.post("/chat", json=body())).json()
+    trace = orch.get_full_trace(result["request_id"])
+    logged_docs = next(span["attributes"]["output"]["results"] for span in trace["spans"]
+                       if span["name"] == "tool:search_knowledge_base")
+    assert result["retrieved_sources"][0]["parent_id"] == logged_docs[0]["parent_id"] == "parent-17"
+    assert result["retrieved_sources"][0]["excerpt"] == doc["content"]
+
+
+@pytest.mark.asyncio
 async def test_failed_turn_can_retry_after_recovery_without_duplicate_history(services):
     memory, orch, model, http = services
     model.messages.create.side_effect = RuntimeError("provider down")

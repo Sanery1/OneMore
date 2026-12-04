@@ -20,6 +20,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, TYPE_CHECKING, Union, Tuple
 
+from core.citations import RetrievedSource
+
 if TYPE_CHECKING:
     from agents.agent_orchestrator import Request
 
@@ -115,10 +117,15 @@ def build_shared_rag_tools(tool_manager: Any) -> Dict[str, AgentToolSpec]:
             return {"success": False, "error": "知识检索服务未初始化", "results": []}
         result = await tool_manager.search_with_rewrite(
             "knowledge_search", query, top_k=top_k, topic=topic)
+        documents = result.data if result.success else []
         return {
             "success": bool(getattr(result, "success", False)),
             "query": query, "topic": topic, "top_k": top_k,
-            "results": result.data if getattr(result, "success", False) else [],
+            "results": documents,
+            "retrieved_sources": [
+                source for doc in (documents or []) if isinstance(doc, dict)
+                if (source := RetrievedSource.from_document(doc)) is not None
+            ],
             "error": getattr(result, "error", "") or "",
             "reranked": bool(getattr(result, "reranked", False)),
         }

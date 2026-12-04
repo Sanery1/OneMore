@@ -42,6 +42,7 @@ from agents.tools import (
     general_tools,
 )
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
+from core.citations import RetrievedSource
 from core.llm_utils import extract_text_content
 from monitor.tracing import (
     RequestTrace,
@@ -126,6 +127,7 @@ class AgentResponse:
     tool_traces: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "success"
     error_code: Optional[str] = None
+    retrieved_sources: list[RetrievedSource] = field(default_factory=list)
 
 
 @dataclass
@@ -135,6 +137,7 @@ class AgentCallResult:
     tools_used: List[str] = field(default_factory=list)
     tool_traces: List[Dict[str, Any]] = field(default_factory=list)
     status: str = "success"
+    retrieved_sources: list[RetrievedSource] = field(default_factory=list)
 
 
 class AgentCallError(RuntimeError):
@@ -190,6 +193,7 @@ class OrchestratorResult:
     retryable: bool = False
     error_code: Optional[str] = None
     trace: Optional[Dict[str, Any]] = None
+    retrieved_sources: list[RetrievedSource] = field(default_factory=list)
 
 
 @dataclass
@@ -339,6 +343,7 @@ class BaseAgent:
                     tool_traces=call_result.tool_traces,
                     status=call_result.status,
                     error_code="calculation_failed" if call_result.status == "failed" else None,
+                    retrieved_sources=call_result.retrieved_sources,
                 )
                 turn_span.update_attributes({
                     "success": resp_obj.success,
@@ -420,6 +425,7 @@ class BaseAgent:
                  if name not in TOOL_DEFINITIONS or TOOL_DEFINITIONS[name][0] in {"general", topic}}
         tools_used: List[str] = []
         tool_traces: List[Dict[str, Any]] = []
+        retrieved_sources: list[RetrievedSource] = []
         retrieval_required = self._requires_retrieval(req)
         retrieval_attempted = False
         evidence_available = False
@@ -503,6 +509,7 @@ class BaseAgent:
                         tools_used=list(tools_used),
                         tool_traces=list(tool_traces),
                         status="partial" if getattr(resp, "stop_reason", None) == "max_tokens" else "success",
+                        retrieved_sources=list(retrieved_sources),
                     )
 
                 messages.append({"role": "assistant", "content": resp.content})
@@ -561,6 +568,8 @@ class BaseAgent:
                                 result = {"success": False, "error": error_text}
                         if not error_text and isinstance(result, dict):
                             error_text = str(result.get("error", "") or "")
+                        if name == "search_knowledge_base" and isinstance(result, dict):
+                            retrieved_sources.extend(result.pop("retrieved_sources", []))
                         span_output = result
                         if (
                             name == "search_knowledge_base"
@@ -993,7 +1002,9 @@ class ResponseComposer:
                     "status": status,
                     "output_text": successful[0].content,
                 })
-                return AgentCallResult(successful[0].content, status=status)
+                return AgentCallResult(successful[0].content, status=status,
+                                       retrieved_sources=successful[0].retrieved_sources)
+            sources = [source for response in successful for source in response.retrieved_sources]
             if any(t.get("source") == "local_calculation" for r in successful for t in r.tool_traces):
                 # 已包含确定性计算结果时沿用合并路径，避免汇总模型再次改写数字。
                 merged_calc = "\n\n".join(r.content for r in successful)
@@ -1003,7 +1014,7 @@ class ResponseComposer:
                     "status": status,
                     "output_text": merged_calc,
                 })
-                return AgentCallResult(merged_calc, status=status)
+                return AgentCallResult(merged_calc, status=status, retrieved_sources=sources)
 
             evidence = "\n\n".join(
                 f"[{response.agent_type.value} Agent 输出]\n{response.content}"
@@ -1064,7 +1075,7 @@ class ResponseComposer:
                         "status": final_status,
                         "output_text": content,
                     })
-                    return AgentCallResult(content, status=final_status)
+                    return AgentCallResult(content, status=final_status, retrieved_sources=sources)
                 fallback_reason = "composer_empty_output"
             except Exception as ex:
                 logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
@@ -1084,7 +1095,7 @@ class ResponseComposer:
                 "output_text": fallback_content,
             })
             comp_span.set_error(fallback_reason)
-            return AgentCallResult(fallback_content, status=status)
+            return AgentCallResult(fallback_content, status=status, retrieved_sources=sources)
 
 
 # ── 编排器 ────────────────────────────────────────────────────────────────────
@@ -1373,6 +1384,7 @@ class AgentOrchestrator:
             supporting_agents=[],
             tools_used=list(response.tools_used),
             tool_traces=list(response.tool_traces),
+            retrieved_sources=response.retrieved_sources,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=response.status if response.success else "failed",
@@ -1447,6 +1459,7 @@ class AgentOrchestrator:
             supporting_agents=decision.supporting_agents,
             tools_used=tools_used,
             tool_traces=tool_traces,
+            retrieved_sources=composed.retrieved_sources,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=composed.status,
