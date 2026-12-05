@@ -178,8 +178,10 @@ def test_uncited_sentence_is_kept_in_synthesis_layer():
     assert checked.synthesis == ("第二句没有出处。",)
     assert checked.text == "第一句。[1]\n第二句没有出处。"
     assert "[15]" not in checked.text
-    refusal = check_citations("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, require_evidence=True)
-    assert refusal.unsupported
+    limited = check_citations("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, require_evidence=True)
+    assert not limited.unsupported
+    assert limited.sourced == ("相邻动作可用其他练法[1]。",)
+    assert limited.synthesis == ("教材没有提到该动作。",)
 
 
 @pytest.mark.asyncio

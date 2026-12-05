@@ -116,11 +116,20 @@ def _has_text(sentence: str) -> bool:
     return bool(re.search(r"\w", REFERENCE.sub("", sentence)))
 
 
+def _is_refusal(text: str, verified: bool) -> bool:
+    """A sentence that says the material doesn't cover this, and carries no evidence."""
+    return not verified and bool(_MISSING_COVERAGE.search(text))
+
+
 def _layer_sentences(
     clean: str, statements: list[tuple[str, bool]], *, require_evidence: bool,
     cited: int, out_of_range: int, **stats,
 ) -> CitationCheck:
-    unsupported = require_evidence and (not statements or bool(_MISSING_COVERAGE.search(clean)))
+    unsupported = (
+        require_evidence
+        and not any(verified for _, verified in statements)
+        and all(_is_refusal(text, verified) for text, verified in statements)
+    )
     if unsupported:
         return CitationCheck("", 0, out_of_range, True, **stats)
     sourced = tuple(sentence for sentence, verified in statements if verified)

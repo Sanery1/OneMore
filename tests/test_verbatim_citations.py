@@ -128,7 +128,8 @@ def test_normalization_uses_only_the_specified_punctuation_and_whitespace():
 
 @pytest.mark.parametrize(("text", "count", "require_evidence", "expected"), [
     ("第一句。[1] 第二句没有出处。[15]", 1, True, ("第一句。[1]\n第二句没有出处。", 1, 1, False, 1)),
-    ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True, ("", 0, 0, True, 0)),
+    ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True,
+     ("教材没有提到该动作。\n相邻动作可用其他练法[1]。", 1, 0, False, 1)),
     (" 带编号。[1] [8] ", 1, False, ("带编号。[1]", 1, 1, False, 0)),
     ("「普通句子」[1]。", 1, True, ("「普通句子」[1]。", 1, 0, False, 0)),
 ])
