@@ -114,10 +114,11 @@ async def test_missing_and_failed_tools_cannot_be_reported_as_complete():
 
 @pytest.mark.asyncio
 async def test_mixed_task_still_requires_retrieval():
+    excerpt = "身体质量指数不能直接区分脂肪与肌肉组织"
     agent, manager, _ = agent_with([response(call(height_cm=180, weight_kg=75)),
-        text("BMI不能独立代表体脂。[1]")])
+        text(f"BMI不能独立代表体脂。「{excerpt}」[1]")])
     manager.search_with_rewrite = AsyncMock(return_value=ToolResult(True, [
-        {"title": "教材", "parent_id": "bmi", "content": "BMI不能独立代表体脂。", "score": .8},
+        {"title": "教材", "parent_id": "bmi", "content": excerpt, "score": .8},
     ], "knowledge_search"))
     result = await agent.handle(request(analysis(kind="mixed")))
     assert result.status == "success" and "23.15" in result.content

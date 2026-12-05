@@ -3,8 +3,20 @@
 from dataclasses import dataclass
 from math import isfinite
 import re
+import unicodedata
 
 REFERENCE = re.compile(r"\[([+-]?[0-9]+)\]")
+VERBATIM_MIN = 12
+_MATCH_PUNCTUATION = str.maketrans(
+    "", "", unicodedata.normalize("NFKC", "，。、；：！？（）「」『』“”‘’《》…—·-.,;:!?()[]\"'`~")
+)
+_QUOTE_WITH_REF = re.compile(r"「([^」]+)」\s*\[([0-9]+)\]")
+_QUOTE = r"「[^」]*」"
+_QUOTE_INTRO = r"(?:[，,；;]?[ \t]*(?:教材原文|原文摘录|教材摘录|原文|引文)[ \t]*[：:])?"
+_QUOTE_MARKUP = re.compile(
+    rf"{_QUOTE_INTRO}[ \t]*(?P<quotes>{_QUOTE}(?:\s*{_QUOTE})*)"
+    rf"(?:\s*(?P<quoted_ref>{REFERENCE.pattern}))?|(?P<bare_ref>{REFERENCE.pattern})"
+)
 ABSTAIN_TEXT = "教材未覆盖这方面内容。你可以换个问法，或补充想了解的动作、饮食场景和具体条件。"
 _REFS_AFTER_SENTENCE = re.compile(r"([。！？!?\.])([ \t]*(?:\[[0-9]+\][ \t]*)+)")
 _SENTENCE = re.compile(r"(?<=[。！？!?])|(?<=\.)[ \t]+|\n+")
@@ -15,11 +27,19 @@ _MISSING_COVERAGE = re.compile(
     r"(?:没有|未)(?:覆盖|提到|提及|收录|记载|给出|找到|查到)"
 )
 CITATION_INSTRUCTION = (
-    "直接回答用户所问的对象。每个有教材依据的结论独立成句，在句号前注明 [n]。"
-    "只输出这些句子，省略标题、开场、额外背景和无出处的适用范围说明。"
-    "如果教材未覆盖用户所问的对象，只输出「教材未覆盖这方面内容」。"
-    "只使用本轮服务端提供的编号，不能复制原文里的脚注编号，也不得自行创造编号、书名、论文、链接或机构名。"
+    "直接回答用户所问的对象。每个有教材依据的结论独立成句，以 [n] 结尾，句号放在引文之前。"
+    "例如：结论。教材原文：「逐字摘录」[n]\n多个引用各自写一对「逐字摘录」[n]，最后一个 [n] 后面不要加句号。"
+    "摘录必须从服务端编号资料对应的 excerpt 逐字复制，至少 12 个字，不改写、不拼接、不跨段。"
+    "每个 [n] 前必须有且只有一段紧邻的「」引文。"
+    "只输出有出处的结论，省略标题、开场、额外背景和无出处的适用范围说明。"
+    "如果教材未覆盖用户所问的对象，只输出：教材未覆盖这方面内容。"
+    "只使用本轮服务端提供的编号，不复制摘录的脚注编号，不自行创造编号、书名、论文、链接或机构名。"
 )
+
+
+def normalize_for_match(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    return "".join(normalized.split()).translate(_MATCH_PUNCTUATION)
 
 
 def numbered_evidence(sources: list["RetrievedSource"], start: int = 1) -> list[dict[str, str]]:
@@ -35,15 +55,41 @@ def offset_references(text: str, count: int, offset: int) -> str:
 
 
 @dataclass(frozen=True)
+class Citation:
+    index: int
+    quote: str
+    verified: bool
+
+
+@dataclass(frozen=True)
+class SentenceVerdict:
+    text: str
+    citations: tuple[Citation, ...]
+    dropped: tuple[int, ...]
+
+    @property
+    def verified(self) -> bool:
+        return bool(self.citations)
+
+
+@dataclass(frozen=True)
 class CitationCheck:
     text: str
     cited: int
     out_of_range: int
     unsupported: bool
     omitted: int = 0
+    sentences: tuple[SentenceVerdict, ...] = ()
+    verbatim_passed: int = 0
+    verbatim_total: int = 0
 
 
-def check_citations(text: str, source_count: int, *, require_evidence: bool) -> CitationCheck:
+def check_citations(
+    text: str, source_count: int, *, require_evidence: bool,
+    sources: list["RetrievedSource"] | None = None,
+) -> CitationCheck:
+    if sources is not None:
+        return _check_verbatim(text, sources, require_evidence=require_evidence)
     indices = {str(index) for index in range(1, source_count + 1)}
     cited = out_of_range = 0
 
@@ -70,6 +116,74 @@ def check_citations(text: str, source_count: int, *, require_evidence: bool) -> 
         return CitationCheck("", 0, out_of_range, True, omitted)
     answer = "\n".join(supported) if omitted else clean.strip()
     return CitationCheck(answer, len(REFERENCE.findall(answer)), out_of_range, False, omitted)
+
+
+def _check_verbatim(
+    text: str, sources: list["RetrievedSource"], *, require_evidence: bool,
+) -> CitationCheck:
+    excerpts = [normalize_for_match(source.excerpt) for source in sources]
+    attempts: list[Citation] = []
+    out_of_range = 0
+
+    def record(match: re.Match) -> str:
+        nonlocal out_of_range
+        ref = match["quoted_ref"] or match["bare_ref"]
+        if ref is None:
+            return ""
+        index = int(ref[1:-1])
+        in_range = 1 <= index <= len(excerpts)
+        out_of_range += not in_range
+        pair = _QUOTE_WITH_REF.fullmatch(match["quotes"] + ref) if match["quotes"] else None
+        quote = pair[1] if pair else ""
+        normalized = normalize_for_match(quote)
+        verified = (
+            in_range and "「" not in quote and len(normalized) >= VERBATIM_MIN
+            and normalized in excerpts[index - 1]
+        )
+        attempts.append(Citation(index, quote, verified))
+        return f"[{len(attempts)}]"
+
+    # Temporary reference numbers keep failed attempts attached to their own sentences.
+    marked = _QUOTE_MARKUP.sub(record, text)
+
+    def candidate(match: re.Match) -> Citation:
+        return attempts[int(match[1]) - 1]
+
+    def visible_reference(match: re.Match) -> str:
+        citation = candidate(match)
+        return f"[{citation.index}]" if citation.verified else ""
+
+    clean = REFERENCE.sub(visible_reference, marked).strip()
+    normalized = _REFS_AFTER_SENTENCE.sub(lambda match: match[2].rstrip() + match[1] + " ", marked)
+    sentences = []
+    supported = []
+    substantive_count = 0
+    for sentence in _SENTENCE.split(normalized):
+        refs = [candidate(match) for match in REFERENCE.finditer(sentence)]
+        has_text = bool(re.search(r"\w", REFERENCE.sub("", sentence)))
+        if not has_text and not refs:
+            continue
+        visible = REFERENCE.sub(visible_reference, sentence).strip()
+        verdict = SentenceVerdict(
+            visible, tuple(ref for ref in refs if ref.verified), tuple(ref.index for ref in refs if not ref.verified)
+        )
+        sentences.append(verdict)
+        substantive_count += has_text
+        if has_text and verdict.verified and _CITATION_AT_END.search(visible) and not _FREEFORM_SOURCE.search(visible):
+            supported.append(visible)
+
+    stats = {
+        "sentences": tuple(sentences),
+        "verbatim_passed": sum(ref.verified for ref in attempts),
+        "verbatim_total": len(attempts),
+    }
+    if not require_evidence:
+        return CitationCheck(clean, len(REFERENCE.findall(clean)), out_of_range, False, **stats)
+    omitted = substantive_count - len(supported)
+    if not supported or _MISSING_COVERAGE.search(clean):
+        return CitationCheck("", 0, out_of_range, True, omitted, **stats)
+    answer = "\n".join(supported) if len(supported) != len(sentences) else clean
+    return CitationCheck(answer, len(REFERENCE.findall(answer)), out_of_range, False, omitted, **stats)
 
 
 @dataclass(frozen=True)

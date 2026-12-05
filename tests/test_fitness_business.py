@@ -44,9 +44,12 @@ def agent_with_search(responses, result):
     return agent, client, manager
 
 
+STRENGTH_EXCERPT = "肌力是肌肉在对抗阻力时产生力量的能力"
+
+
 def evidence(score=.8):
     return ToolResult(True, [{"title": "教材", "parent_id": "parent-strength",
-                              "content": "肌力资料", "score": score}], "knowledge_search")
+                              "content": STRENGTH_EXCERPT, "score": score}], "knowledge_search")
 
 
 @pytest.mark.asyncio
@@ -65,7 +68,7 @@ async def test_model_gets_numbered_evidence_after_server_retrieval():
             and isinstance(message["content"], list)
             for block in message["content"]
         )
-        return text("依据资料解释肌力。[1]")
+        return text(f"依据资料解释肌力。「{STRENGTH_EXCERPT}」[1]")
 
     client.messages.create.side_effect = answer
     result = await agent.handle(req())
@@ -91,7 +94,7 @@ async def test_uncited_generated_answer_is_replaced_by_refusal():
 async def test_generation_does_not_force_provider_tool_choice(agent_class, intent):
     async def provider(**kwargs):
         assert "tool_choice" not in kwargs and "extra_body" not in kwargs
-        return text("检索之后的回答。[1]")
+        return text(f"检索之后的回答。「{STRENGTH_EXCERPT}」[1]")
 
     client = SimpleNamespace(messages=SimpleNamespace(create=AsyncMock(side_effect=provider)))
     manager = SimpleNamespace(search_with_rewrite=AsyncMock(return_value=evidence()))
@@ -106,7 +109,7 @@ async def test_generation_does_not_force_provider_tool_choice(agent_class, inten
 
 @pytest.mark.asyncio
 async def test_model_cannot_switch_knowledge_topic():
-    agent, _, manager = agent_with_search([search("nutrition"), text("答复。[1]")], evidence())
+    agent, _, manager = agent_with_search([search("nutrition"), text(f"答复。「{STRENGTH_EXCERPT}」[1]")], evidence())
     result = await agent.handle(req())
     assert result.status == "success"
     manager.search_with_rewrite.assert_awaited_once()

@@ -471,21 +471,34 @@ async def test_multi_user_concurrency_and_parallel_dual_agent_parent_isolation(t
 
     tool_manager = make_manager()
 
+    def citation_answer(statement, doc):
+        quote = doc["excerpt"].split("：", 1)[-1][:28]
+        return f"{statement}。「{quote}」{doc['citation']}"
+
     async def mock_agent_llm(**kwargs):
         system = kwargs.get("system", "")
         msgs = kwargs.get("messages", [])
         await asyncio.sleep(0.012)
         has_tool_result = any("[服务端编号教材资料]" in str(m.get("content")) for m in msgs)
         if not system:
-            return _text_resp("训练方面注重深蹲动作规范[1]。营养方面注重练后蛋白与碳水补充[3]。", 340, 95)
+            prompt = msgs[0]["content"]
+            candidates = json.loads(prompt.split("服务端编号资料：\n", 1)[1].split("\n候选结果：", 1)[0])
+            training = next(doc for doc in candidates if "训练候选" in doc["excerpt"])
+            nutrition = next(doc for doc in candidates if "营养候选" in doc["excerpt"])
+            return _text_resp(
+                citation_answer("训练方面注重深蹲动作规范", training) + "\n"
+                + citation_answer("营养方面补充营养", nutrition), 340, 95,
+            )
         if "训练指导角色" in system:
             if not has_tool_result:
                 return _tool_use_resp("tu-train", "search_knowledge_base", {"query": "深蹲怎么练", "top_k": 2, "topic": "training"}, 210, 45)
-            return _text_resp("训练回复：深蹲需保持脊柱中立，核心绷紧[1]。", 420, 88)
+            sources = json.loads(msgs[-1]["content"][1]["text"].split("\n", 1)[1])["results"]
+            return _text_resp(citation_answer("训练回复：深蹲需保持动作稳定", sources[0]), 420, 88)
         if "运动营养角色" in system:
             if not has_tool_result:
                 return _tool_use_resp("tu-nutr", "search_knowledge_base", {"query": "训练后吃什么", "top_k": 2, "topic": "nutrition"}, 215, 46)
-            return _text_resp("营养回复：训练后建议补充适量蛋白质和碳水[1]。", 430, 92)
+            sources = json.loads(msgs[-1]["content"][1]["text"].split("\n", 1)[1])["results"]
+            return _text_resp(citation_answer("营养回复：训练后注意饮食", sources[0]), 430, 92)
         return _text_resp("通用回复", 150, 40)
 
     fake_client = SimpleNamespace(messages=SimpleNamespace(create=mock_agent_llm))

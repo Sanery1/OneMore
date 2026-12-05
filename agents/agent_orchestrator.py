@@ -43,7 +43,7 @@ from agents.tools import (
 )
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
 from core.citations import (
-    ABSTAIN_TEXT, CITATION_INSTRUCTION, CitationCheck, RetrievedSource, check_citations,
+    ABSTAIN_TEXT, CITATION_INSTRUCTION, REFERENCE, CitationCheck, RetrievedSource, check_citations,
     numbered_evidence, offset_references,
 )
 from core.llm_utils import extract_text_content
@@ -63,11 +63,14 @@ logger = logging.getLogger(__name__)
 def _validate_citations(content: str, sources: list[RetrievedSource], *, require_evidence: bool,
                         stage: str) -> CitationCheck:
     with start_span("citation_validation", kind="citation_validation", stage=stage) as span:
-        result = check_citations(content, len(sources), require_evidence=require_evidence)
+        result = check_citations(content, len(sources), require_evidence=require_evidence, sources=sources)
+        used = len(set(REFERENCE.findall(result.text)))
         span.update_attributes({
             "source_count": len(sources), "cited": result.cited,
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
             "omitted": result.omitted,
+            "verbatim_passed": result.verbatim_passed, "verbatim_total": result.verbatim_total,
+            "context_utilization": round(used / len(sources), 4) if sources else 0.0,
         })
         return result
 

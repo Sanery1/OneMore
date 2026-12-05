@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import os
+from statistics import mean
 import uuid
 from pathlib import Path
 
@@ -33,7 +34,9 @@ def review_hash(response: dict) -> str:
     return hashlib.sha256(json.dumps(evidence, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-async def capture_suite(client: httpx.AsyncClient, suite: dict, *, trace_store=None) -> dict:
+async def capture_suite(
+    client: httpx.AsyncClient, suite: dict, *, trace_store=None, fetch_trace: bool = False,
+) -> dict:
     run_id = uuid.uuid4().hex
 
     async def capture_case(case: dict) -> dict:
@@ -46,10 +49,18 @@ async def capture_suite(client: httpx.AsyncClient, suite: dict, *, trace_store=N
         resp.raise_for_status()
         response = resp.json()
         result = {"case_id": case_id, "http_status": resp.status_code, "response": response}
+        trace = None
         if trace_store is not None:
             trace = trace_store(response["request_id"])
+        elif fetch_trace:
+            trace_response = await client.get("/trace/full", params={"request_id": response["request_id"]})
+            if trace_response.is_success:
+                trace = trace_response.json().get("trace") or {}
+            else:
+                result["trace_http_status"] = trace_response.status_code
+        if trace is not None:
             result["trace"] = [
-                span for span in trace["spans"] if span["kind"] in {"citation_validation", "evidence_gate"}
+                span for span in trace.get("spans", []) if span["kind"] in {"citation_validation", "evidence_gate"}
             ]
         return result
 
@@ -103,8 +114,33 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
             "false_abstention_rate": (false_refusals, positive), "case_pass": outcomes}
 
 
+def trace_metrics(captured: dict) -> tuple[int, int, list[float]]:
+    passed = total = 0
+    utilization = []
+    for row in captured["cases"]:
+        for span in row.get("trace", []):
+            if span.get("kind") != "citation_validation":
+                continue
+            attributes = span["attributes"]
+            if "verbatim_passed" in attributes and "verbatim_total" in attributes:
+                passed += attributes["verbatim_passed"]
+                total += attributes["verbatim_total"]
+            if "context_utilization" in attributes:
+                utilization.append(attributes["context_utilization"])
+    return passed, total, utilization
+
+
+def print_trace_metrics(captured: dict) -> None:
+    passed, total, utilization = trace_metrics(captured)
+    rate = f"{passed / total:.2%}" if total else "未定义"
+    average = f"{mean(utilization):.4f}" if utilization else "未定义"
+    print(f"逐字通过率 {passed}/{total} = {rate}")
+    print(f"上下文利用率均值 {average}（{len(utilization)} 个校验 Span）")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite", type=Path, default=SUITE)
     parser.add_argument("--responses", type=Path, default=RESULTS / "responses.json")
     parser.add_argument("--annotations", type=Path, default=RESULTS / "annotations.json")
     parser.add_argument("--base-url", help="Capture fresh responses from a running FitQNA server")
@@ -113,7 +149,7 @@ def main() -> None:
     valid, errors = verify_frozen_manifest()
     if not valid:
         parser.exit(1, "\n".join(errors) + "\n")
-    suite = read_json(SUITE)
+    suite = read_json(args.suite)
     if args.base_url or args.capture:
         if not (args.base_url and args.capture):
             parser.error("--base-url and --capture are required together")
@@ -122,14 +158,17 @@ def main() -> None:
             api_token = os.getenv("CITATION_EVAL_API_TOKEN")
             headers = {"Authorization": f"Bearer {api_token}"} if api_token else {}
             async with httpx.AsyncClient(base_url=args.base_url, headers=headers, timeout=60) as client:
-                return await capture_suite(client, suite)
+                return await capture_suite(client, suite, fetch_trace=True)
 
-        write_json(args.capture, asyncio.run(fetch()))
+        captured = asyncio.run(fetch())
+        write_json(args.capture, captured)
         print(f"Captured {len(suite['cases'])} responses in {args.capture}. Review sources before scoring.")
+        print_trace_metrics(captured)
         return
 
     annotations = read_json(args.annotations)
-    result = score(suite, read_json(args.responses), annotations)
+    captured = read_json(args.responses)
+    result = score(suite, captured, annotations)
     for label, key in (("引用准确率", "citation_accuracy"), ("拒答率", "correct_abstention_rate"),
                        ("误拒率", "false_abstention_rate")):
         hits, total = result[key]
@@ -137,6 +176,7 @@ def main() -> None:
         print(f"{label} {hits}/{total} = {percentage}")
     print(f"逐题验收 {sum(result['case_pass'].values())}/{len(result['case_pass'])}")
     print(f"标注来源 {annotations['review']}")
+    print_trace_metrics(captured)
 
 
 if __name__ == "__main__":

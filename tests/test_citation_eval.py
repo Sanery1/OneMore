@@ -28,3 +28,47 @@ def test_citation_metrics_count_occurrences_and_keep_separate_denominators():
     answer["response"] = "改过的内容。[1]"
     with pytest.raises(ValueError, match="changed since source review"):
         score(suite, captured, reviews)
+
+
+def test_trace_metrics_ignores_v1_spans_without_verbatim_fields():
+    from bench.citation_eval import trace_metrics
+
+    captured = {"cases": [{"trace": [
+        {"kind": "citation_validation", "attributes": {"cited": 4}},
+        {"kind": "evidence_gate", "attributes": {"context_utilization": .9}},
+    ]}, {"trace": [
+        {"kind": "citation_validation", "attributes": {
+            "verbatim_passed": 1, "verbatim_total": 2, "context_utilization": .25,
+        }},
+        {"kind": "citation_validation", "attributes": {
+            "verbatim_passed": 0, "verbatim_total": 3, "context_utilization": 0.0,
+        }},
+    ]}, {"trace_http_status": 403}]}
+    assert trace_metrics(captured) == (1, 5, [.25, 0.0])
+
+
+@pytest.mark.asyncio
+async def test_capture_fetches_only_the_requested_trace_and_keeps_citation_spans():
+    import httpx
+    from bench.citation_eval import capture_suite
+
+    def handler(request):
+        if request.method == "POST":
+            assert request.url.path == "/chat"
+            return httpx.Response(200, json={"request_id": "specific-id"})
+        assert request.url.path == "/trace/full"
+        assert request.url.params["request_id"] == "specific-id"
+        return httpx.Response(200, json={"trace": {"spans": [
+            {"kind": "intent", "attributes": {}},
+            {"kind": "citation_validation", "attributes": {
+                "verbatim_passed": 1, "verbatim_total": 1, "context_utilization": .5,
+            }},
+        ]}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://test") as client:
+        captured = await capture_suite(
+            client, {"cases": [{"case_id": "A", "query": "测试"}]}, fetch_trace=True
+        )
+    trace, = captured["cases"][0]["trace"]
+    assert trace["kind"] == "citation_validation"
+    assert trace["attributes"]["verbatim_passed"] == 1

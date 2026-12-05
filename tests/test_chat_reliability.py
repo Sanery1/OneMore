@@ -86,13 +86,14 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     _, orch, model, http = services
     monkeypatch.setattr(BaseAgent, "_requires_retrieval", lambda self, req: True)
     orch._trace_store = TraceStore()
+    excerpt = "训练后的膳食可以提供肌肉恢复所需的营养"
     doc = {"title": "运动营养教材", "heading_path": "营养 > 蛋白质", "parent_id": "parent-17",
-           "content": "这是教材原文。", "score": .8}
+           "content": excerpt, "score": .8}
     manager = SimpleNamespace(search_with_rewrite=AsyncMock(
         return_value=ToolResult(True, [doc], "knowledge_search")
     ))
     orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
-    model.messages.create.return_value = text_response("这是教材原文。[1][999]")
+    model.messages.create.return_value = text_response(f"这是教材原文。「{excerpt}」[1]「{excerpt}」[999]")
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
     logged_docs = next(span["attributes"]["output"]["results"] for span in trace["spans"]
@@ -105,6 +106,10 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert "[1]" in result["response"] and "[999]" not in result["response"]
     validation = next(span for span in trace["spans"] if span["name"] == "citation_validation")
     assert validation["attributes"]["citation_out_of_range"] == 1
+    assert validation["attributes"]["verbatim_passed"] == 1
+    assert validation["attributes"]["verbatim_total"] == 2
+    assert validation["attributes"]["context_utilization"] == 1.0
+    assert "「" not in result["response"] and excerpt not in result["response"]
 
 
 def test_uncited_sentence_is_omitted_even_with_a_valid_reference_elsewhere():
