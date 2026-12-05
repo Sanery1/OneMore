@@ -55,6 +55,8 @@ def test_explicit_missing_coverage_is_still_an_abstention(sources):
     assert result.unsupported
     assert result.text == "" and result.cited == 0
     assert result.omitted == len(result.synthesis)
+    assert result.sourced == result.synthesis == ()
+    assert result.omitted == 0
 
 
 @pytest.mark.parametrize(

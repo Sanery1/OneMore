@@ -128,7 +128,7 @@ def test_normalization_uses_only_the_specified_punctuation_and_whitespace():
 
 @pytest.mark.parametrize(("text", "count", "require_evidence", "expected"), [
     ("第一句。[1] 第二句没有出处。[15]", 1, True, ("第一句。[1]\n第二句没有出处。", 1, 1, False, 1)),
-    ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True, ("", 0, 0, True, 1)),
+    ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True, ("", 0, 0, True, 0)),
     (" 带编号。[1] [8] ", 1, False, ("带编号。[1]", 1, 1, False, 0)),
     ("「普通句子」[1]。", 1, True, ("「普通句子」[1]。", 1, 0, False, 0)),
 ])
@@ -153,3 +153,60 @@ def test_preserves_unpaired_corner_quotes_alongside_verified_quote():
     assert result.text == f"{statement}[1]"
     sentence, = result.sentences
     assert sentence.citations == (Citation(1, quote, True),)
+
+
+@pytest.mark.parametrize("markup", [
+    "教材原文：{quote} [1]",
+    "原文：{quote}[1]",
+    "原文摘录：{quote}[1]",
+    "“{quote}”[1]",
+])
+def test_additional_quote_formats_use_the_same_verbatim_check(markup):
+    result = validate("一条结论。" + markup.format(quote=FULL), FULL)
+
+    assert result.text == "一条结论。[1]"
+    sentence, = result.sentences
+    assert sentence.citations == (Citation(1, FULL, True),)
+    assert (result.verbatim_passed, result.verbatim_total) == (1, 1)
+
+
+@pytest.mark.parametrize("markup", ["教材原文：{quote}", "“{quote}”"])
+@pytest.mark.parametrize("length", [200, 201])
+def test_additional_quote_formats_bound_the_text_to_200_characters(markup, length):
+    quote = "这" * length
+    marked_quote = markup.format(quote=quote)
+    result = validate(f"前一句。{marked_quote}[1]。后一句。", quote)
+
+    assert result.verbatim_total == 1
+    if length == 200:
+        assert result.verbatim_passed == 1
+        assert result.text == "前一句。[1]\n后一句。"
+    else:
+        assert result.verbatim_passed == 0
+        visible = marked_quote.removeprefix("教材原文：")
+        assert result.synthesis == ("前一句。", f"{visible}。", "后一句。")
+
+
+@pytest.mark.parametrize("separator", ["。", "。\n", "\n", ". "])
+def test_unnumbered_quote_label_is_hidden_without_claiming_the_next_reference(separator):
+    result = validate(f"教材原文：{FULL}{separator}下一句[1]。", FULL)
+
+    assert result.synthesis == (FULL + separator.rstrip(), "下一句。")
+    assert result.verbatim_passed == 0
+    assert result.verbatim_failed == ("[1] <无引文>",)
+    assert result.text == f"{FULL}{separator.rstrip()}\n下一句。"
+
+
+def test_ordinary_colon_is_not_a_quote_label():
+    result = validate(f"具体表现：{FULL}[1]。", FULL)
+
+    assert result.synthesis == (f"具体表现：{FULL}。",)
+    assert (result.verbatim_passed, result.verbatim_total) == (0, 1)
+
+
+def test_labeled_quote_keeps_verbatim_minimum_and_rejects_rewritten_text():
+    result = validate(f"第一句。原文：{FULL[:8]}[1]。第二句。原文摘录：{SECOND}[1]", FULL)
+
+    assert result.synthesis == ("第一句。", "第二句。")
+    assert (result.verbatim_passed, result.verbatim_total) == (0, 2)
+    assert result.verbatim_failed == (f"[1] {FULL[:8]}", f"[1] {SECOND}")

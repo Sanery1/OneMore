@@ -11,12 +11,21 @@ VERBATIM_MIN = 12
 _MATCH_PUNCTUATION = str.maketrans(
     "", "", unicodedata.normalize("NFKC", "，。、；：！？（）「」『』“”‘’《》…—·-.,;:!?()[]\"'`~")
 )
-_QUOTE_WITH_REF = re.compile(r"「([^」]+)」\s*\[([0-9]+)\]")
-_QUOTE = r"「[^」]*」"
-_QUOTE_INTRO = r"(?:[，,；;]?[ \t]*(?:教材原文|原文摘录|教材摘录|原文|引文)[ \t]*[：:])?"
+_QUOTE_WITH_REF = re.compile(r"(?:「(?P<corner>[^」]+)」|“(?P<curly>[^“”]{1,200}?)”)\s*\[[0-9]+\]")
+_QUOTE = r"(?:「[^」]*」|“[^”]{0,200}?”)"
+_QUOTE_LABEL = r"(?:教材原文|原文摘录|原文)[ \t]*[：:]"
+_QUOTE_INTRO = rf"(?:[，,；;]?[ \t]*(?:{_QUOTE_LABEL}|(?:教材摘录|引文)[ \t]*[：:]))?"
+# An unquoted excerpt stays on the same line and stops at a sentence boundary,
+# unless its terminal punctuation is directly followed by the reference.
+_UNQUOTED = (
+    rf"(?:(?!{_QUOTE_LABEL})(?:[^\r\n\[\]。！？!?.]|\.(?![ \t])"
+    rf"|[。！？!?.](?=[ \t]*{REFERENCE.pattern}))){{1,200}}?"
+)
 _QUOTE_MARKUP = re.compile(
     rf"{_QUOTE_INTRO}[ \t]*(?P<quotes>{_QUOTE}(?:\s*{_QUOTE})*)"
-    rf"\s*(?P<quoted_ref>{REFERENCE.pattern})|(?P<bare_ref>{REFERENCE.pattern})"
+    rf"\s*(?P<quoted_ref>{REFERENCE.pattern})"
+    rf"|[，,；;]?[ \t]*{_QUOTE_LABEL}[ \t]*(?P<unquoted>{_UNQUOTED})[ \t]*(?P<unquoted_ref>{REFERENCE.pattern})"
+    rf"|{_QUOTE_LABEL}[ \t]*|(?P<bare_ref>{REFERENCE.pattern})"
 )
 ABSTAIN_TEXT = "教材未覆盖这方面内容。你可以换个问法，或补充想了解的动作、饮食场景和具体条件。"
 _SENTENCE_END = re.compile(
@@ -111,14 +120,16 @@ def _layer_sentences(
     clean: str, statements: list[tuple[str, bool]], *, require_evidence: bool,
     cited: int, out_of_range: int, **stats,
 ) -> CitationCheck:
+    unsupported = require_evidence and (not statements or bool(_MISSING_COVERAGE.search(clean)))
+    if unsupported:
+        return CitationCheck("", 0, out_of_range, True, **stats)
     sourced = tuple(sentence for sentence, verified in statements if verified)
     synthesis = tuple(sentence for sentence, verified in statements if not verified)
-    unsupported = require_evidence and (not statements or bool(_MISSING_COVERAGE.search(clean)))
     if require_evidence:
-        clean = "" if unsupported else "\n".join(sentence for sentence, _ in statements)
+        clean = "\n".join(sentence for sentence, _ in statements)
         cited = len(REFERENCE.findall(clean))
     return CitationCheck(
-        clean, cited, out_of_range, unsupported, omitted=len(synthesis),
+        clean, cited, out_of_range, False, omitted=len(synthesis),
         sourced=sourced, synthesis=synthesis, **stats,
     )
 
@@ -165,13 +176,18 @@ def _check_verbatim(
 
     def record(match: re.Match) -> str:
         nonlocal out_of_range
-        ref = match["quoted_ref"] or match["bare_ref"]
+        ref = match["quoted_ref"] or match["unquoted_ref"] or match["bare_ref"]
+        if ref is None:
+            return ""  # A label without a citation leaves its text visible.
         index = int(ref[1:-1])
         in_range = 1 <= index <= len(excerpts)
         out_of_range += not in_range
         quoted = match["quotes"]
+        unquoted = match["unquoted"]
         pair = _QUOTE_WITH_REF.fullmatch(quoted + ref) if quoted else None
-        quote = pair[1] if pair else ""
+        quote = (pair["corner"] or pair["curly"]) if pair else ""
+        if unquoted is not None and ref[1:-1].isdigit():
+            quote = unquoted
         normalized = normalize_for_match(quote)
         verified = (
             in_range and "「" not in quote and len(normalized) >= VERBATIM_MIN
@@ -179,7 +195,7 @@ def _check_verbatim(
         )
         attempts.append(Citation(index, quote, verified))
         if not verified and len(failed_samples) < 3:
-            original_quote = quoted[1:-1] if quoted else ""
+            original_quote = unquoted if unquoted is not None else (quoted[1:-1] if quoted else "")
             sample = original_quote[:60] if original_quote.strip() else "<无引文>"
             failed_samples.append(f"{ref} {sample}")
         return f"[{len(attempts)}]"

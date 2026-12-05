@@ -116,12 +116,18 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
             "false_abstention_rate": (false_refusals, positive), "case_pass": outcomes}
 
 
+def _successful_rows(captured: dict):
+    return (row for row in captured["cases"] if row.get("http_status", 200) == 200)
+
+
+def _is_refusal(row: dict, *, span_unsupported: bool = False) -> bool:
+    return row.get("response", {}).get("abstained") is True or span_unsupported
+
+
 def trace_metrics(captured: dict) -> tuple[int, int, list[float], int]:
     passed = total = refused = 0
     utilization = []
-    for row in captured["cases"]:
-        if row.get("http_status", 200) != 200:
-            continue
+    for row in _successful_rows(captured):
         for span in row.get("trace", []):
             if span.get("kind") != "citation_validation":
                 continue
@@ -129,11 +135,28 @@ def trace_metrics(captured: dict) -> tuple[int, int, list[float], int]:
             if "verbatim_passed" in attributes and "verbatim_total" in attributes:
                 passed += attributes["verbatim_passed"]
                 total += attributes["verbatim_total"]
-            if attributes.get("unsupported") is True:
+            if _is_refusal(row, span_unsupported=attributes.get("unsupported") is True):
                 refused += 1
             elif "context_utilization" in attributes:
                 utilization.append(attributes["context_utilization"])
     return passed, total, utilization, refused
+
+
+def coverage_metrics(captured: dict) -> tuple[list[float], list[float], int]:
+    answered = []
+    measured = []
+    refused = 0
+    for row in _successful_rows(captured):
+        response = row.get("response", {})
+        if "verifiable_coverage" not in response:
+            continue
+        coverage = response["verifiable_coverage"]
+        measured.append(coverage)
+        if _is_refusal(row):
+            refused += 1
+        else:
+            answered.append(coverage)
+    return answered, measured, refused
 
 
 def print_capture_metrics(suite: dict, captured: dict) -> None:
@@ -174,6 +197,11 @@ def print_trace_metrics(captured: dict) -> None:
     average = f"{mean(utilization):.4f}" if utilization else "未定义"
     print(f"逐字通过率 {passed}/{total} = {rate}")
     print(f"上下文利用率均值 {average}（{len(utilization)} 个有效样本，{refused} 个拒答样本已排除）")
+    coverage, measured, refusals = coverage_metrics(captured)
+    if measured:
+        average = f"{mean(coverage):.4f}" if coverage else "未定义"
+        print(f"可核查覆盖率均值 {average}（{len(coverage)} 条非拒答样本，{refusals} 条拒答已排除）")
+        print(f"可核查覆盖率均值 {mean(measured):.4f}（含拒答，{len(measured)} 条 HTTP 200 样本）")
 
 
 def main() -> None:

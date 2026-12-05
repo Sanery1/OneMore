@@ -1,116 +1,81 @@
-# citation_v2 分层标注复跑
+# citation_v2 三次重抓
 
-基于 `a81b486` 的独立克隆，使用同一份冻结题卷、上一轮的模型配置及 3,882 条教材索引，在隔离的本地服务上重抓 35 题。原始 HTTP 响应见 [responses.json](responses.json)。
+从 `origin/main` 的 `731daae` 新克隆。三轮在同一个隔离的本地服务上串行运行，每轮覆盖同一冻结题卷的 35 题，共 105 条 HTTP 响应。沿用上一轮的模型配置和 3,882 条教材索引。每题使用独立的会话 ID。[第 1 轮](responses-run-1.json) · [第 2 轮](responses-run-2.json) · [第 3 轮](responses-run-3.json)
 
-## 结果对照
+## 三次结果
 
-| 指标 | 首轮按同口径复算 | 上一轮复跑 | 本轮 |
-| --- | ---: | ---: | ---: |
-| 假拒答 | 3/26 | 1/26 | **0/26** |
-| 正确拒答 | 8/8 | 7/8 | **7/8** |
-| 可核查覆盖率均值 | 无记录 | 无记录 | **0.6596** |
-| 逐字引文通过率 | 104/124（83.87%） | 103/123（83.74%） | 114/127（89.76%） |
-| 上下文利用率均值 | 0.4522 | 0.4560 | 0.4385 |
-| 请求失败 | 1（CS2_A04） | 1（CS2_A04） | 1（CS2_A04） |
+| 指标 | 第 1 次 | 第 2 次 | 第 3 次 | 区间 |
+| --- | --- | --- | --- | --- |
+| 逐字通过率 | 94/110（85.45%） | 111/139（79.86%） | 105/136（77.21%） | 77.21%–85.45% |
+| 可核查覆盖率均值（仅非拒答） | 0.7832（27 条非拒答，7 条拒答已排除） | 0.8440（27 条非拒答，8 条拒答已排除） | 0.8458（26 条非拒答，8 条拒答已排除） | 0.7832–0.8458 |
+| 假拒答 | 0/26（0.00%） | 1/27（3.70%） | 1/26（3.85%） | 0.00%–3.85% |
+| 正确拒答 | 7/8（87.50%） | 7/8（87.50%） | 7/8（87.50%） | 87.50%–87.50% |
 
-覆盖率逐题取 API 返回的 `verifiable_coverage`，即有证据句数除以两层句数之和。两层皆空返回 0.0000。均值按 34 条 HTTP 200 响应计算，包含 7 条正确拒答的 0.0000。表中的 `CS2_A04` 返回 HTTP 503，0.0000 是响应默认值，未纳入均值。
+- 逐字通过率极差 **8.25 个百分点**。该项指标不稳定，单次结果不足以支持结论。
+- 可核查覆盖率均值（仅非拒答）极差 **6.25 个百分点**。该项指标不稳定，单次结果不足以支持结论。
 
-上一轮的假拒答是 `CS2_C07`，其 4 次引用尝试全部缺少逐字引文。上一轮 123 次尝试中的 20 次失败均为无引文。首轮的 3 条假拒答案例为 `CS2_A06`、`CS2_A13`、`CS2_C09`。本轮 `CS2_N03` 仍以 HTTP 200 和 `success` 返回，Trace 中没有引用校验 Span。`CS2_A04` 仍返回 `agent_failed`，训练和通用 Agent 的生成都以 `max_tokens` 结束，未进入引用校验。
+覆盖率对每条非拒答的 HTTP 200 响应取 `verifiable_coverage`，每条响应等权。上下文利用率和覆盖率共用 HTTP 成功与拒答判断。上下文利用率取有指标且未拒答的引用校验 Span，覆盖率取 API 最终响应，因此两者的有效样本数可以不同。逐字通过率保留 HTTP 200 样本的引文尝试，包括模型最后拒答前已完成的尝试。
 
-## 逐题可核查覆盖率
+| 副指标 | 第 1 次 | 第 2 次 | 第 3 次 |
+| --- | --- | --- | --- |
+| 可核查覆盖率均值（含拒答） | 0.6220（34 条 HTTP 200） | 0.6511（35 条 HTTP 200） | 0.6468（34 条 HTTP 200） |
+| 上下文利用率均值 | 0.4154（26 个有效 Span） | 0.4308（26 个有效 Span） | 0.4560（25 个有效 Span） |
 
-| 题号 | HTTP | 状态 | 有证据句 | 整理句 | 可核查覆盖率 |
-| --- | ---: | --- | ---: | ---: | ---: |
-| CS2_A01 | 200 | success | 3 | 0 | 1.0000 |
-| CS2_A02 | 200 | success | 2 | 0 | 1.0000 |
-| CS2_A03 | 200 | success | 7 | 6 | 0.5385 |
-| CS2_A04 | 503 | failed | 0 | 0 | 0.0000 |
-| CS2_A05 | 200 | success | 8 | 1 | 0.8889 |
-| CS2_A06 | 200 | success | 3 | 2 | 0.6000 |
-| CS2_A07 | 200 | success | 3 | 2 | 0.6000 |
-| CS2_A08 | 200 | success | 3 | 1 | 0.7500 |
-| CS2_A09 | 200 | success | 6 | 3 | 0.6667 |
-| CS2_A10 | 200 | success | 7 | 0 | 1.0000 |
-| CS2_A11 | 200 | success | 4 | 0 | 1.0000 |
-| CS2_A12 | 200 | success | 6 | 0 | 1.0000 |
-| CS2_A13 | 200 | success | 1 | 0 | 1.0000 |
-| CS2_A14 | 200 | success | 6 | 0 | 1.0000 |
-| CS2_A15 | 200 | success | 4 | 0 | 1.0000 |
-| CS2_A16 | 200 | success | 4 | 0 | 1.0000 |
-| CS2_A17 | 200 | success | 4 | 0 | 1.0000 |
-| CS2_A18 | 200 | success | 5 | 1 | 0.8333 |
-| CS2_C01 | 200 | success | 1 | 0 | 1.0000 |
-| CS2_C02 | 200 | success | 5 | 0 | 1.0000 |
-| CS2_C03 | 200 | success | 5 | 0 | 1.0000 |
-| CS2_C04 | 200 | success | 6 | 0 | 1.0000 |
-| CS2_C05 | 200 | success | 3 | 0 | 1.0000 |
-| CS2_C06 | 200 | success | 4 | 1 | 0.8000 |
-| CS2_C07 | 200 | success | 0 | 12 | 0.0000 |
-| CS2_C08 | 200 | success | 4 | 0 | 1.0000 |
-| CS2_C09 | 200 | success | 3 | 1 | 0.7500 |
-| CS2_N01 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N02 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N03 | 200 | success | 0 | 0 | 0.0000 |
-| CS2_N04 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N05 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N06 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N07 | 200 | abstained | 0 | 0 | 0.0000 |
-| CS2_N08 | 200 | abstained | 0 | 0 | 0.0000 |
+上一轮基线抓包按本轮主口径复算为 **0.8306（27 条非拒答样本，7 条拒答已排除）**。含拒答的基线均值为 0.6596，分母为 34 条 HTTP 200 响应，`CS2_A04` 的 HTTP 503 已排除。该抓包的逐字通过率为 114/127（89.76%），假拒答为 0/26，正确拒答为 7/8。[基线抓包](responses.json)
+
+## 请求失败和拒答
+
+| 轮次 | 非 200 响应 | 假拒答 | 应拒未拒 |
+| --- | --- | --- | --- |
+| 1 | `CS2_A04` HTTP 504 | 无 | `CS2_N03` |
+| 2 | 无 | `CS2_A05` | `CS2_N03` |
+| 3 | `CS2_C04` HTTP 503 | `CS2_A04` | `CS2_N03` |
+
+- 第 1 轮 `CS2_A04` 先记录训练 Agent 的 `max_tokens`，随后请求超时。第 2 轮该题在 `max_tokens` 后返回 `partial`，计入非拒答样本。
+- 第 2 轮 `CS2_A05` 和第 3 轮 `CS2_A04` 的证据门均放行，分别有 6/7 和 3/3 次引用通过。模型在回答末尾用“教材未覆盖这方面内容”限定部分细节，现有整答拒答规则命中该短语。两次拒答的 `sourced`、`synthesis` 和 `omitted` 均为空或零。
+- 第 3 轮 `CS2_C04` 的营养和通用 Agent 均因 `max_tokens` 停止且未返回有效回复，最终为 `agent_failed`。
+- `CS2_N03` 三轮均返回 HTTP 200 和 `success`，Trace 中均无证据门或引用校验 Span。
 
 ## CS2_C07 原始回答
 
-HTTP 200，`status=success`。7 次引用尝试均未通过逐字校验，12 句正文全部进入 `synthesis_statements`，覆盖率为 0.0000。正文中的“教材原文”来自模型输出，在 API 分层中仍归入整理层。以下是 `/chat` 的 `response` 原文。
+| 轮次 | 状态 | 逐字通过 | 有证据句 | 整理句 | 覆盖率 | 正文含「教材原文：」标签 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | success | 7/8 | 4 | 0 | 1.0000 | 无 |
+| 2 | success | 5/5 | 5 | 0 | 1.0000 | 无 |
+| 3 | success | 5/5 | 5 | 1 | 0.8333 | 无 |
+
+第 1 轮 `/chat` 的 `response` 原文如下。
 
 ```text
-运动后如果想快速补水，应选择轻度低渗饮料，而不是高渗饮料。
-教材原文：轻度低渗饮料因此成为迅速补充水分的最佳选择 。
-教材原文：由于这种时间上的滞后性，高渗饮料不能用来快速补水 。
-但低渗也有下限：钠浓度极低的“极度低渗”饮料反而会延迟水分吸收。
-教材原文：血液中的钠会被转运到肠道中，于是人体对水分的吸收反而延迟了 。
-运动后也不宜大量饮用钠含量过低的饮品。
-教材原文：这也是运动员在运动后不适合用德国自来水进行补液的原因 。
-若目标是同时兼顾补钠，等渗饮料是可行的选择。
-教材原文：流失的电解质可以通过饮用等渗饮料迅速得到补充 。
-按训练时长区分：60~90分钟的训练后，应选轻度低渗或等渗饮料。
-教材原文：此时他们应该饮用轻度低渗或等渗的饮料 。
-这类饮料可包括富含钠的矿泉水，或将矿泉水与水果原汁按2:1至3:1比例混合的果汁；以下是教材给出的钠浓度参考：富含钠（400~1100毫克/升）的无气矿泉水 。
+运动后想快速补水，应选择轻度低渗饮料，不要选高渗饮料，因为高渗饮料进入肠道时需要先把水分从血液中吸过来，之后才能整体被吸收，补水时间因此被延后。[1][2]
+但要注意“低渗”不等于“极淡”：钠含量远低于血液的极度低渗饮料，反而会延迟肠道对水分的吸收，因此不宜用它来补液。[1][1]
+如果出汗量大、需要同时补钠，等渗饮料补电解质更快，只是让水分进入血液的速度比低渗饮料稍慢一点。[2]
+按教材给出的情境，训练持续60~90分钟且训练前正常饮水的人，适合轻度低渗或等渗饮料，这样能让胃排空更快。[4][4]
 ```
 
-模型在逐字校验前的原始输出来自本次请求的 `llm_call` Trace。
+控制重放使用基线这道题的原始模型输出和同一批检索片段。旧解析器为 0/7，修复后为 6/7，其中 4 次来自 `健身营养书:p21`，包括“轻度低渗饮料因此成为迅速补充水分的最佳选择”和“由于这种时间上的滞后性，高渗饮料不能用来快速补水”。另一次裸编号缺少标签和引文，仍为 `<无引文>`。重放后的可见正文无标签。三次在线回答使用了带 `「」` 的引文，重放结果单独验证无引号格式。
 
-```text
-运动后如果想快速补水，应选择轻度低渗饮料，而不是高渗饮料。教材原文：轻度低渗饮料因此成为迅速补充水分的最佳选择 [1]。教材原文：由于这种时间上的滞后性，高渗饮料不能用来快速补水 [1]。
+## 测试与基线
 
-但低渗也有下限：钠浓度极低的“极度低渗”饮料反而会延迟水分吸收。教材原文：血液中的钠会被转运到肠道中，于是人体对水分的吸收反而延迟了 [1]。运动后也不宜大量饮用钠含量过低的饮品。教材原文：这也是运动员在运动后不适合用德国自来水进行补液的原因 [1]。
-
-若目标是同时兼顾补钠，等渗饮料是可行的选择。教材原文：流失的电解质可以通过饮用等渗饮料迅速得到补充 [2]。
-
-按训练时长区分：60~90分钟的训练后，应选轻度低渗或等渗饮料。教材原文：此时他们应该饮用轻度低渗或等渗的饮料 [4]。这类饮料可包括富含钠的矿泉水，或将矿泉水与水果原汁按2:1至3:1比例混合的果汁；以下是教材给出的钠浓度参考：富含钠（400~1100毫克/升）的无气矿泉水 [4]。
-```
-
-## 新增测试
-
-| 测试 | 场景 |
+| 新增或加强的测试 | 验证内容 |
 | --- | --- |
-| `test_all_sourced_sentences_preserve_order_and_punctuation` | 证据齐全时，有证据层覆盖所有实质句，保留句序和标点。 |
-| `test_mixed_layers_preserve_text_and_keep_failed_attempts_on_their_own_sentences` | 两层各自保序，正文全保留，失效编号被剥掉，成功与失败的尝试留在各自句子。 |
-| `test_all_unsourced_statements_are_still_returned` | 同一输入在逐字和 legacy 路径上都返回全部无证据正文，也覆盖英文句点后的无效编号。 |
-| `test_explicit_missing_coverage_is_still_an_abstention` | 逐字和 legacy 路径都识别模型显式拒答。 |
-| `test_reference_only_fragments_never_enter_either_layer` | 纯编号和仅含逐字摘录的片段均无实质句。 |
-| `test_legacy_and_verbatim_share_disposition_for_equivalent_evidence` | 两条路径对等价证据给出相同分层和正文。 |
-| `test_each_path_uses_its_own_evidence_criterion` | legacy 要求句尾有效编号且无自由来源，逐字路径按成功引用判定。 |
-| `test_verifiable_coverage_uses_all_substantive_sentences` | 全有证据、全无证据、两层皆空和四位小数。 |
-| `test_chat_replays_receipt_written_before_citation_layers` | 旧回执缺少新字段时用默认值回放。 |
-| `test_chat_uses_final_composer_layers` | API 透传合成器最终校验的两层与覆盖率。 |
+| `test_additional_quote_formats_use_the_same_verbatim_check` | 三种固定标签加裸文本及中文双引号，共四种写法。 |
+| `test_additional_quote_formats_bound_the_text_to_200_characters` | 200 字符可验，201 字符保留正文且无法作为引文。 |
+| `test_unnumbered_quote_label_is_hidden_without_claiming_the_next_reference` | 剥离未编号的标签，保留整理句，避免吸收下一句的编号。 |
+| `test_ordinary_colon_is_not_a_quote_label` | 普通冒号正文保留。 |
+| `test_labeled_quote_keeps_verbatim_minimum_and_rejects_rewritten_text` | 短引文和非逐字引文仍失败。 |
+| `test_coverage_and_utilization_exclude_refusals_and_http_failures` | 主口径排除拒答，两种覆盖率口径均排除非 200，非拒答的零覆盖率仍计入。 |
+| `test_explicit_missing_coverage_is_still_an_abstention` | 加强逐字和 legacy 路径的断言，显式拒答的两层为空，`omitted=0`。 |
 
-## 既有测试调整
+已有 legacy 拒答案例的 `omitted` 预期更新为 0，保留原有的拒答、正文及引用计数断言。
 
-- `test_uncited_sentence_is_kept_in_synthesis_layer` 从原“无出处句被删除”测试改名。现在精确断言全文、有证据编号的原始位置、无出处层及越界编号剥离，沿用显式拒答断言。
-- `test_rewritten_short_or_empty_quote_is_dropped` 中的四组无效引文继续校验失败，原句改为进入 `synthesis`，所以更新空正文和拒答断言。
-- `test_sources_length_controls_range_and_preserves_the_other_sentence` 继续验证编号由证据列表长度约束，以及越界编号被剥掉。第二句正文改为保留。
-- `test_bare_marker_and_ambiguous_adjacent_quotes_are_dropped` 继续验证三类无效引用被丢弃。原结论改为保留，因此更新拒答断言。
-- `test_none_and_omitted_sources_match_legacy_results` 将混合输入的精确文本更新为两句均保留，并保留拒答、非强制校验和只有带证据句的预期。
-- `test_uncited_generated_answer_is_returned_as_synthesis` 将原测试的拒答和空来源预期改为返回原句及已检索来源，并检查分层字段。
-- `test_chat_carries_retrieved_parent_from_the_tool_trace`、`test_chat_returns_distinct_abstention_without_generating` 和 `test_db_outage_conservative_safety_and_degraded_commit_does_not_500` 增加 API、Trace、幂等重放及降级默认值断言。
+`make test` 通过 416 项，5 项真实 PostgreSQL/Redis 集成测试因连接不可用而跳过。冻结检查通过，题卷形状检查 0 错误、11 警告，`git diff --stat -- bench/frozen_manifest.json data/eval/suites/` 输出为空。
 
-`make test` 通过 401 项。真实 PostgreSQL/Redis 集成测试 5 项因未配置可用连接而跳过。冻结校验通过，题卷形状校验 0 错误、11 警告。
+```text
+$ git log --oneline -1
+731daae fix: preserve uncited statements in citation layers
+$ git cat-file -t 731daae
+commit
+```
+
+三个区间是固定配置下的观察范围。第三轮末尾，服务日志记录远端 Embedding 在 HTTP 400 后进入冷却，查询切换到本地兜底集合。抓包无法把这次切换可靠地归因到具体指标变化，也无法分离生成波动与检索波动各自的影响。此次评测采用逐字匹配和已有拒答规则，引文是否支持每条结论仍未人工标注。

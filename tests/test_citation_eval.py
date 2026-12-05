@@ -156,3 +156,35 @@ def test_capture_metrics_exclude_http_failures_and_keep_refusal_denominators_sep
         "假拒答 1/2 = 50.00%（B）",
         "请求失败 2 条：C（http 503）, Y（http 504）",
     ]
+
+
+def test_coverage_and_utilization_exclude_refusals_and_http_failures(capsys):
+    from bench.citation_eval import coverage_metrics, print_trace_metrics
+
+    def row(http_status, *, abstained, coverage, utilization=None):
+        trace = [] if utilization is None else [
+            {"kind": "citation_validation", "attributes": {"context_utilization": utilization}},
+        ]
+        return {
+            "http_status": http_status,
+            "response": {"abstained": abstained, "verifiable_coverage": coverage},
+            "trace": trace,
+        }
+
+    captured = {"cases": [
+        row(200, abstained=False, coverage=.8, utilization=.6),
+        row(200, abstained=False, coverage=0.0),
+        row(200, abstained=True, coverage=0.0, utilization=.9),
+        row(200, abstained=True, coverage=0.0),
+        row(503, abstained=False, coverage=1.0, utilization=1.0),
+        row(504, abstained=True, coverage=1.0, utilization=1.0),
+    ]}
+
+    assert coverage_metrics(captured) == ([.8, 0.0], [.8, 0.0, 0.0, 0.0], 2)
+    print_trace_metrics(captured)
+    assert capsys.readouterr().out.splitlines() == [
+        "逐字通过率 0/0 = 未定义",
+        "上下文利用率均值 0.6000（1 个有效样本，1 个拒答样本已排除）",
+        "可核查覆盖率均值 0.4000（2 条非拒答样本，2 条拒答已排除）",
+        "可核查覆盖率均值 0.2000（含拒答，4 条 HTTP 200 样本）",
+    ]
