@@ -93,7 +93,8 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
         return_value=ToolResult(True, [doc], "knowledge_search")
     ))
     orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
-    model.messages.create.return_value = text_response(f"这是教材原文。「{excerpt}」[1]「{excerpt}」[999]")
+    failed_quote = "训练前可以逐步增加活动范围"
+    model.messages.create.return_value = text_response(f"这是教材原文。「{excerpt}」[1]「{failed_quote}」[999]")
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
     logged_docs = next(span["attributes"]["output"]["results"] for span in trace["spans"]
@@ -108,6 +109,7 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert validation["attributes"]["citation_out_of_range"] == 1
     assert validation["attributes"]["verbatim_passed"] == 1
     assert validation["attributes"]["verbatim_total"] == 2
+    assert validation["attributes"]["verbatim_failed_samples"] == [f"[999] {failed_quote}"]
     assert validation["attributes"]["context_utilization"] == 1.0
     assert "「" not in result["response"] and excerpt not in result["response"]
 

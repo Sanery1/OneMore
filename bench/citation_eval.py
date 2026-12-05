@@ -120,6 +120,8 @@ def trace_metrics(captured: dict) -> tuple[int, int, list[float], int]:
     passed = total = refused = 0
     utilization = []
     for row in captured["cases"]:
+        if row.get("http_status", 200) != 200:
+            continue
         for span in row.get("trace", []):
             if span.get("kind") != "citation_validation":
                 continue
@@ -132,6 +134,38 @@ def trace_metrics(captured: dict) -> tuple[int, int, list[float], int]:
             elif "context_utilization" in attributes:
                 utilization.append(attributes["context_utilization"])
     return passed, total, utilization, refused
+
+
+def print_capture_metrics(suite: dict, captured: dict) -> None:
+    print_trace_metrics(captured)
+    types = {case["case_id"]: case["type"] for case in suite["cases"]}
+    failed = []
+    false_refusals = []
+    correct_refusals = supported = unsupported = 0
+    for row in captured["cases"]:
+        case_id = row["case_id"]
+        http_status = row.get("http_status", 200)
+        if http_status != 200:
+            failed.append(f"{case_id}（http {http_status}）")
+            continue
+        response = row["response"]
+        if types[case_id] == "unsupported":
+            unsupported += 1
+            correct_refusals += (
+                response["abstained"] and response["status"] == "abstained"
+                and not response["sources"] and response["response"] == ABSTAIN_TEXT
+            )
+        else:
+            supported += 1
+            if response["abstained"]:
+                false_refusals.append(case_id)
+
+    rate = f"{correct_refusals / unsupported:.2%}" if unsupported else "未定义"
+    print(f"正确拒答 {correct_refusals}/{unsupported} = {rate}")
+    rate = f"{len(false_refusals) / supported:.2%}" if supported else "未定义"
+    suffix = f"（{', '.join(false_refusals)}）" if false_refusals else ""
+    print(f"假拒答 {len(false_refusals)}/{supported} = {rate}{suffix}")
+    print(f"请求失败 {len(failed)} 条" + (f"：{', '.join(failed)}" if failed else ""))
 
 
 def print_trace_metrics(captured: dict) -> None:
@@ -167,7 +201,7 @@ def main() -> None:
         captured = asyncio.run(fetch())
         write_json(args.capture, captured)
         print(f"Captured {len(suite['cases'])} responses in {args.capture}. Review sources before scoring.")
-        print_trace_metrics(captured)
+        print_capture_metrics(suite, captured)
         return
 
     annotations = read_json(args.annotations)
@@ -180,7 +214,7 @@ def main() -> None:
         print(f"{label} {hits}/{total} = {percentage}")
     print(f"逐题验收 {sum(result['case_pass'].values())}/{len(result['case_pass'])}")
     print(f"标注来源 {annotations['review']}")
-    print_trace_metrics(captured)
+    print_capture_metrics(suite, captured)
 
 
 if __name__ == "__main__":

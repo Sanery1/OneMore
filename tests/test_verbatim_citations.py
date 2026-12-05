@@ -26,6 +26,7 @@ def test_verbatim_quote_preserves_model_text_but_never_renders_it(quote, excerpt
     result = validate(f"肌肉产生力量。教材原文：「{quote}」[1]", excerpt)
     assert result.text == "肌肉产生力量。[1]"
     assert (result.verbatim_passed, result.verbatim_total) == (1, 1)
+    assert result.verbatim_failed == ()
     assert (result.cited, result.out_of_range, result.omitted) == (1, 0, 0)
     assert "「" not in result.text and "」" not in result.text and quote not in result.text
     sentence, = result.sentences
@@ -48,6 +49,17 @@ def test_rewritten_short_or_empty_quote_is_dropped(quote):
     assert sentence.text == "声称的事实。"
     assert not sentence.verified and sentence.citations == ()
     assert sentence.dropped == (1,)
+
+
+def test_failed_verbatim_samples_keep_only_the_first_three_and_truncate_quotes():
+    rewritten = "肌肉在主动用力时仍旧维持原有长度。" * 5
+    result = validate(
+        f"改写。「{rewritten}」[1]\n空引文。「」[1]\n没有引文。[2]\n第四条。[3]",
+        FULL, SECOND, FULL,
+    )
+
+    assert result.verbatim_total == 4
+    assert result.verbatim_failed == (f"[1] {rewritten[:60]}", "[1] <无引文>", "[2] <无引文>")
 
 
 @pytest.mark.parametrize(("quote", "verified"), [

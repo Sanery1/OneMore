@@ -70,6 +70,7 @@ def _validate_citations(content: str, sources: list[RetrievedSource], *, require
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
             "omitted": result.omitted,
             "verbatim_passed": result.verbatim_passed, "verbatim_total": result.verbatim_total,
+            "verbatim_failed_samples": list(result.verbatim_failed),
             "context_utilization": round(used / len(sources), 4) if sources else 0.0,
         })
         return result

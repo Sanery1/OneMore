@@ -122,3 +122,37 @@ def test_context_utilization_excludes_refusals_only_from_its_own_denominator(cap
         "逐字通过率 3/5 = 60.00%",
         "上下文利用率均值 0.3000（2 个有效样本，1 个拒答样本已排除）",
     ]
+
+
+def test_capture_metrics_exclude_http_failures_and_keep_refusal_denominators_separate(capsys):
+    from bench.citation_eval import print_capture_metrics
+
+    types = {"A": "supported", "B": "confusable", "C": "supported",
+             "N": "unsupported", "X": "unsupported", "Y": "unsupported"}
+    suite = {"cases": [{"case_id": key, "type": value} for key, value in types.items()]}
+    refusal = {"abstained": True, "status": "abstained", "sources": [], "response": ABSTAIN_TEXT}
+    partial_refusal = {**refusal, "status": "partial"}
+    answer = {"abstained": False, "status": "success"}
+    valid_span = {"kind": "citation_validation", "attributes": {
+        "verbatim_passed": 2, "verbatim_total": 3, "context_utilization": .6,
+    }}
+    failure_span = {"kind": "citation_validation", "attributes": {
+        "verbatim_passed": 9, "verbatim_total": 10, "context_utilization": 1.0,
+    }}
+    captured = {"cases": [
+        {"case_id": "A", "http_status": 200, "response": answer, "trace": [valid_span]},
+        {"case_id": "B", "http_status": 200, "response": refusal},
+        {"case_id": "C", "http_status": 503, "response": {}, "trace": [failure_span]},
+        {"case_id": "N", "http_status": 200, "response": refusal},
+        {"case_id": "X", "http_status": 200, "response": partial_refusal},
+        {"case_id": "Y", "http_status": 504, "response": {}, "trace": [failure_span]},
+    ]}
+
+    print_capture_metrics(suite, captured)
+    assert capsys.readouterr().out.splitlines() == [
+        "逐字通过率 2/3 = 66.67%",
+        "上下文利用率均值 0.6000（1 个有效样本，0 个拒答样本已排除）",
+        "正确拒答 1/2 = 50.00%",
+        "假拒答 1/2 = 50.00%（B）",
+        "请求失败 2 条：C（http 503）, Y（http 504）",
+    ]

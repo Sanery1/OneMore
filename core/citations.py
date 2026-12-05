@@ -82,6 +82,7 @@ class CitationCheck:
     sentences: tuple[SentenceVerdict, ...] = ()
     verbatim_passed: int = 0
     verbatim_total: int = 0
+    verbatim_failed: tuple[str, ...] = ()
 
 
 def check_citations(
@@ -123,6 +124,7 @@ def _check_verbatim(
 ) -> CitationCheck:
     excerpts = [normalize_for_match(source.excerpt) for source in sources]
     attempts: list[Citation] = []
+    failed_samples: list[str] = []
     out_of_range = 0
 
     def record(match: re.Match) -> str:
@@ -131,7 +133,8 @@ def _check_verbatim(
         index = int(ref[1:-1])
         in_range = 1 <= index <= len(excerpts)
         out_of_range += not in_range
-        pair = _QUOTE_WITH_REF.fullmatch(match["quotes"] + ref) if match["quotes"] else None
+        quoted = match["quotes"]
+        pair = _QUOTE_WITH_REF.fullmatch(quoted + ref) if quoted else None
         quote = pair[1] if pair else ""
         normalized = normalize_for_match(quote)
         verified = (
@@ -139,6 +142,10 @@ def _check_verbatim(
             and normalized in excerpts[index - 1]
         )
         attempts.append(Citation(index, quote, verified))
+        if not verified and len(failed_samples) < 3:
+            original_quote = quoted[1:-1] if quoted else ""
+            sample = original_quote[:60] if original_quote.strip() else "<无引文>"
+            failed_samples.append(f"{ref} {sample}")
         return f"[{len(attempts)}]"
 
     # Temporary reference numbers keep failed attempts attached to their own sentences.
@@ -174,6 +181,7 @@ def _check_verbatim(
         "sentences": tuple(sentences),
         "verbatim_passed": sum(ref.verified for ref in attempts),
         "verbatim_total": len(attempts),
+        "verbatim_failed": tuple(failed_samples),
     }
     if not require_evidence:
         return CitationCheck(clean, len(REFERENCE.findall(clean)), out_of_range, False, **stats)
