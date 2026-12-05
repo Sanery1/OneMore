@@ -25,7 +25,7 @@ from fastapi import FastAPI, HTTPException, Response, UploadFile, File, Form, Qu
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
-from core.citations import RetrievedSource, check_citations
+from core.citations import RetrievedSource, check_citations, verifiable_coverage
 
 load_dotenv()
 
@@ -330,6 +330,9 @@ class ChatResponse(BaseModel):
     sources: List[SourceRef] = Field(default_factory=list)
     abstained: bool = False
     citation_stats: CitationStats = Field(default_factory=CitationStats)
+    sourced_statements: List[str] = Field(default_factory=list)
+    synthesis_statements: List[str] = Field(default_factory=list)
+    verifiable_coverage: float = 0.0
     entities: Dict[str, List[str]] = Field(default_factory=dict)
     intent_confidence: float = 0.0
     intent_source_scores: Dict[str, float] = Field(default_factory=dict)
@@ -630,6 +633,11 @@ async def _chat_v2(req: ChatRequest, conv_id: str, client_id: str, started: floa
                         citation_stats=CitationStats(
                             cited=check_citations(result.response, len(sources), require_evidence=False).cited,
                             out_of_range=result.citation_out_of_range,
+                        ),
+                        sourced_statements=result.sourced_statements,
+                        synthesis_statements=result.synthesis_statements,
+                        verifiable_coverage=verifiable_coverage(
+                            len(result.sourced_statements), len(result.synthesis_statements),
                         ),
                         entities=orch_req.entities,
                         intent_confidence=round(intent_result.confidence, 4),

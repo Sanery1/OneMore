@@ -1,5 +1,6 @@
 """Evidence carried from the knowledge tool into a single answer."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from math import isfinite
 import re
@@ -18,8 +19,9 @@ _QUOTE_MARKUP = re.compile(
     rf"\s*(?P<quoted_ref>{REFERENCE.pattern})|(?P<bare_ref>{REFERENCE.pattern})"
 )
 ABSTAIN_TEXT = "教材未覆盖这方面内容。你可以换个问法，或补充想了解的动作、饮食场景和具体条件。"
-_REFS_AFTER_SENTENCE = re.compile(r"([。！？!?\.])([ \t]*(?:\[[0-9]+\][ \t]*)+)")
-_SENTENCE = re.compile(r"(?<=[。！？!?])|(?<=\.)[ \t]+|\n+")
+_SENTENCE_END = re.compile(
+    rf"(?:[。！？!?]|\.(?=[ \t]|{REFERENCE.pattern}))[ \t]*(?:{REFERENCE.pattern}[ \t]*)*|\n+"
+)
 _CITATION_AT_END = re.compile(r"\[[0-9]+\][ \t。！？!?\.\*]*$")
 _FREEFORM_SOURCE = re.compile(r"https?://|www\.|《[^》]+》|\]\(", re.IGNORECASE)
 _MISSING_COVERAGE = re.compile(
@@ -78,11 +80,47 @@ class CitationCheck:
     cited: int
     out_of_range: int
     unsupported: bool
-    omitted: int = 0
+    omitted: int = 0  # Number of synthesis sentences.
     sentences: tuple[SentenceVerdict, ...] = ()
     verbatim_passed: int = 0
     verbatim_total: int = 0
     verbatim_failed: tuple[str, ...] = ()
+    sourced: tuple[str, ...] = ()
+    synthesis: tuple[str, ...] = ()
+
+
+def verifiable_coverage(sourced_count: int, synthesis_count: int) -> float:
+    total = sourced_count + synthesis_count
+    return round(sourced_count / total, 4) if total else 0.0
+
+
+def _split_sentences(text: str) -> Iterator[str]:
+    start = 0
+    for end in _SENTENCE_END.finditer(text):
+        # Keep trailing references with the sentence, without moving its punctuation.
+        yield text[start:end.end()]
+        start = end.end()
+    yield text[start:]
+
+
+def _has_text(sentence: str) -> bool:
+    return bool(re.search(r"\w", REFERENCE.sub("", sentence)))
+
+
+def _layer_sentences(
+    clean: str, statements: list[tuple[str, bool]], *, require_evidence: bool,
+    cited: int, out_of_range: int, **stats,
+) -> CitationCheck:
+    sourced = tuple(sentence for sentence, verified in statements if verified)
+    synthesis = tuple(sentence for sentence, verified in statements if not verified)
+    unsupported = require_evidence and (not statements or bool(_MISSING_COVERAGE.search(clean)))
+    if require_evidence:
+        clean = "" if unsupported else "\n".join(sentence for sentence, _ in statements)
+        cited = len(REFERENCE.findall(clean))
+    return CitationCheck(
+        clean, cited, out_of_range, unsupported, omitted=len(synthesis),
+        sourced=sourced, synthesis=synthesis, **stats,
+    )
 
 
 def check_citations(
@@ -102,21 +140,19 @@ def check_citations(
         out_of_range += 1
         return ""
 
-    clean = REFERENCE.sub(strip_unknown, text)
-    if not require_evidence:
-        return CitationCheck(clean.strip(), cited, out_of_range, False)
-    normalized = _REFS_AFTER_SENTENCE.sub(lambda match: match[2].rstrip() + match[1] + " ", clean)
-    sentences = [sentence.strip() for sentence in _SENTENCE.split(normalized)
-                 if re.search(r"\w", REFERENCE.sub("", sentence))]
-    supported = [
-        sentence for sentence in sentences
-        if _CITATION_AT_END.search(sentence) and not _FREEFORM_SOURCE.search(sentence)
-    ]
-    omitted = len(sentences) - len(supported)
-    if not supported or _MISSING_COVERAGE.search(clean):
-        return CitationCheck("", 0, out_of_range, True, omitted)
-    answer = "\n".join(supported) if omitted else clean.strip()
-    return CitationCheck(answer, len(REFERENCE.findall(answer)), out_of_range, False, omitted)
+    cleaned_fragments = []
+    statements = []
+    for fragment in _split_sentences(text):
+        sentence = REFERENCE.sub(strip_unknown, fragment)
+        cleaned_fragments.append(sentence)
+        if _has_text(sentence):
+            sourced = bool(_CITATION_AT_END.search(sentence.strip())) and not _FREEFORM_SOURCE.search(sentence)
+            visible = sentence if sourced else REFERENCE.sub("", sentence)
+            statements.append((visible.strip(), sourced))
+    return _layer_sentences(
+        "".join(cleaned_fragments).strip(), statements,
+        require_evidence=require_evidence, cited=cited, out_of_range=out_of_range,
+    )
 
 
 def _check_verbatim(
@@ -158,14 +194,11 @@ def _check_verbatim(
         citation = candidate(match)
         return f"[{citation.index}]" if citation.verified else ""
 
-    clean = REFERENCE.sub(visible_reference, marked).strip()
-    normalized = _REFS_AFTER_SENTENCE.sub(lambda match: match[2].rstrip() + match[1] + " ", marked)
     sentences = []
-    supported = []
-    substantive_count = 0
-    for sentence in _SENTENCE.split(normalized):
+    statements = []
+    for sentence in _split_sentences(marked):
         refs = [candidate(match) for match in REFERENCE.finditer(sentence)]
-        has_text = bool(re.search(r"\w", REFERENCE.sub("", sentence)))
+        has_text = _has_text(sentence)
         if not has_text and not refs:
             continue
         visible = REFERENCE.sub(visible_reference, sentence).strip()
@@ -173,23 +206,16 @@ def _check_verbatim(
             visible, tuple(ref for ref in refs if ref.verified), tuple(ref.index for ref in refs if not ref.verified)
         )
         sentences.append(verdict)
-        substantive_count += has_text
-        if has_text and verdict.verified and _CITATION_AT_END.search(visible) and not _FREEFORM_SOURCE.search(visible):
-            supported.append(visible)
+        if has_text:
+            statements.append((visible, verdict.verified))
 
-    stats = {
-        "sentences": tuple(sentences),
-        "verbatim_passed": sum(ref.verified for ref in attempts),
-        "verbatim_total": len(attempts),
-        "verbatim_failed": tuple(failed_samples),
-    }
-    if not require_evidence:
-        return CitationCheck(clean, len(REFERENCE.findall(clean)), out_of_range, False, **stats)
-    omitted = substantive_count - len(supported)
-    if not supported or _MISSING_COVERAGE.search(clean):
-        return CitationCheck("", 0, out_of_range, True, omitted, **stats)
-    answer = "\n".join(supported) if len(supported) != len(sentences) else clean
-    return CitationCheck(answer, len(REFERENCE.findall(answer)), out_of_range, False, omitted, **stats)
+    clean = REFERENCE.sub(visible_reference, marked).strip()
+    return _layer_sentences(
+        clean, statements, require_evidence=require_evidence,
+        cited=len(REFERENCE.findall(clean)), out_of_range=out_of_range,
+        sentences=tuple(sentences), verbatim_passed=sum(ref.verified for ref in attempts),
+        verbatim_total=len(attempts), verbatim_failed=tuple(failed_samples),
+    )
 
 
 @dataclass(frozen=True)

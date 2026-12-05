@@ -43,7 +43,8 @@ def test_verbatim_quote_preserves_model_text_but_never_renders_it(quote, excerpt
 ])
 def test_rewritten_short_or_empty_quote_is_dropped(quote):
     result = validate(f"声称的事实。「{quote}」[1]", FULL)
-    assert result.unsupported and result.text == ""
+    assert not result.unsupported and result.text == "声称的事实。"
+    assert result.synthesis == ("声称的事实。",)
     assert (result.verbatim_passed, result.verbatim_total, result.out_of_range) == (0, 1, 0)
     sentence, = result.sentences
     assert sentence.text == "声称的事实。"
@@ -78,7 +79,8 @@ def test_sources_length_controls_range_and_preserves_the_other_sentence():
     assert result.out_of_range == 1
     assert result.sentences[0].dropped == ()
     assert result.sentences[1].dropped == (4,)
-    assert "[1]" in result.text and "[4]" not in result.text and "第二句" not in result.text
+    assert "[1]" in result.text and "[4]" not in result.text and "第二句" in result.text
+    assert result.synthesis == ("第二句。",)
 
 
 def test_two_quotes_on_a_sentence_are_independent():
@@ -105,7 +107,8 @@ def test_one_of_two_quotes_can_fail_without_losing_the_sentence():
 ])
 def test_bare_marker_and_ambiguous_adjacent_quotes_are_dropped(suffix):
     result = validate("结论。" + suffix, FULL)
-    assert result.unsupported
+    assert not result.unsupported
+    assert result.text == "结论。" and result.synthesis == ("结论。",)
     assert result.sentences[0].dropped == (1,)
     assert result.verbatim_total == 1
 
@@ -124,7 +127,7 @@ def test_normalization_uses_only_the_specified_punctuation_and_whitespace():
 
 
 @pytest.mark.parametrize(("text", "count", "require_evidence", "expected"), [
-    ("第一句。[1] 第二句没有出处。[15]", 1, True, ("第一句[1]。", 1, 1, False, 1)),
+    ("第一句。[1] 第二句没有出处。[15]", 1, True, ("第一句。[1]\n第二句没有出处。", 1, 1, False, 1)),
     ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True, ("", 0, 0, True, 1)),
     (" 带编号。[1] [8] ", 1, False, ("带编号。[1]", 1, 1, False, 0)),
     ("「普通句子」[1]。", 1, True, ("「普通句子」[1]。", 1, 0, False, 0)),

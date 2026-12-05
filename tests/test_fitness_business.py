@@ -77,11 +77,13 @@ async def test_model_gets_numbered_evidence_after_server_retrieval():
 
 
 @pytest.mark.asyncio
-async def test_uncited_generated_answer_is_replaced_by_refusal():
+async def test_uncited_generated_answer_is_returned_as_synthesis():
     agent, _, manager = agent_with_search([text("跳过引用")], evidence())
     result = await agent.handle(req())
-    assert result.status == "abstained" and "教材未覆盖" in result.content
-    assert not result.retrieved_sources
+    assert result.status == "success" and result.content == "跳过引用"
+    assert len(result.retrieved_sources) == 1
+    assert result.sourced_statements == []
+    assert result.synthesis_statements == ["跳过引用"]
     manager.search_with_rewrite.assert_awaited_once()
 
 

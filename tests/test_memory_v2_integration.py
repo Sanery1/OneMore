@@ -398,8 +398,11 @@ async def test_db_outage_conservative_safety_and_degraded_commit_does_not_500(v2
     r_safe = await http.post("/chat", json={"message": "我现在深蹲能加到100kg吗？", "user_id": "u_down", "conv_id": "c_down", "client_request_id": "down2"})
     assert r_safe.status_code == 200
     assert r_safe.headers.get("x-memory-degraded") == "true"
-    assert r_safe.json()["escalated"] is True
-    assert "不可用" in r_safe.json()["response"]
+    safe = r_safe.json()
+    assert safe["escalated"] is True
+    assert "不可用" in safe["response"]
+    assert safe["sourced_statements"] == safe["synthesis_statements"] == []
+    assert safe["verifiable_coverage"] == 0.0
 
 
 @pytest.mark.asyncio

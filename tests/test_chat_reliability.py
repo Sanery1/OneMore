@@ -94,7 +94,9 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     ))
     orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
     failed_quote = "训练前可以逐步增加活动范围"
-    model.messages.create.return_value = text_response(f"这是教材原文。「{excerpt}」[1]「{failed_quote}」[999]")
+    model.messages.create.return_value = text_response(
+        f"这是教材原文。「{excerpt}」[1]「{failed_quote}」[999] 补充说明。"
+    )
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
     logged_docs = next(span["attributes"]["output"]["results"] for span in trace["spans"]
@@ -112,15 +114,70 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert validation["attributes"]["verbatim_failed_samples"] == [f"[999] {failed_quote}"]
     assert validation["attributes"]["context_utilization"] == 1.0
     assert "「" not in result["response"] and excerpt not in result["response"]
+    assert result["response"] == "这是教材原文。[1]\n补充说明。"
+    assert result["sourced_statements"] == ["这是教材原文。[1]"]
+    assert result["synthesis_statements"] == ["补充说明。"]
+    assert result["verifiable_coverage"] == validation["attributes"]["verifiable_coverage"] == 0.5
+    assert validation["attributes"]["sourced_sentences"] == validation["attributes"]["synthesis_sentences"] == 1
+    assert (await http.post("/chat", json=body())).json() == result
+    model.messages.create.assert_awaited_once()
 
 
-def test_uncited_sentence_is_omitted_even_with_a_valid_reference_elsewhere():
+@pytest.mark.asyncio
+async def test_chat_replays_receipt_written_before_citation_layers(services):
+    memory, _, model, http = services
+    request = body()
+    await memory.store.save_receipt_only("u", "c", "one", request["message"], {
+        "conv_id": "c", "response": "旧回复", "intent": "nutrition", "agent_type": "nutrition",
+        "escalated": False, "latency_ms": 0.0,
+    })
+
+    response = await http.post("/chat", json=request)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["response"] == "旧回复"
+    assert result["sourced_statements"] == result["synthesis_statements"] == []
+    assert result["verifiable_coverage"] == 0.0
+    model.messages.create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_chat_uses_final_composer_layers(services, monkeypatch):
+    from agents.agent_orchestrator import AgentResponse, RoutingDecision
+    from core.citations import RetrievedSource
+
+    _, orch, model, http = services
+    excerpt = "训练后的膳食可以提供肌肉恢复所需的营养"
+    source = RetrievedSource("运动营养教材", "营养", "parent-17", 0.8, excerpt)
+    primary = AgentResponse(
+        AgentType.NUTRITION, "营养 Agent 旧句。[1]", True, retrieved_sources=[source],
+        sourced_statements=["营养 Agent 旧句。[1]"],
+    )
+    secondary = AgentResponse(
+        AgentType.TRAINING, "训练 Agent 旧句。", True, synthesis_statements=["训练 Agent 旧句。"],
+    )
+    monkeypatch.setattr(orch, "_route_decision", lambda _: RoutingDecision(AgentType.NUTRITION, [AgentType.TRAINING]))
+    monkeypatch.setattr(orch, "_execute", AsyncMock(side_effect=[primary, secondary]))
+    model.messages.create.return_value = text_response(f"合成后的第一句。合成后的第二句。「{excerpt}」[1]")
+
+    response = await http.post("/chat", json=body())
+    assert response.status_code == 200
+    result = response.json()
+    assert result["response"] == "合成后的第一句。\n合成后的第二句。[1]"
+    assert result["sourced_statements"] == ["合成后的第二句。[1]"]
+    assert result["synthesis_statements"] == ["合成后的第一句。"]
+    assert result["verifiable_coverage"] == 0.5
+
+
+def test_uncited_sentence_is_kept_in_synthesis_layer():
     from core.citations import check_citations
 
     checked = check_citations("第一句。[1] 第二句没有出处。[15]", 1, require_evidence=True)
     assert checked.cited == checked.out_of_range == 1
     assert not checked.unsupported and checked.omitted == 1
-    assert checked.text == "第一句[1]。"
+    assert checked.synthesis == ("第二句没有出处。",)
+    assert checked.text == "第一句。[1]\n第二句没有出处。"
+    assert "[15]" not in checked.text
     refusal = check_citations("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, require_evidence=True)
     assert refusal.unsupported
 
@@ -143,6 +200,8 @@ async def test_chat_returns_distinct_abstention_without_generating(services, mon
     assert result["status"] == "abstained" and result["abstained"]
     assert result["sources"] == [] and result["citation_stats"] == {"cited": 0, "out_of_range": 0}
     assert "教材未覆盖这方面内容" in result["response"]
+    assert result["sourced_statements"] == result["synthesis_statements"] == []
+    assert result["verifiable_coverage"] == 0.0
     model.messages.create.assert_not_awaited()
 
 

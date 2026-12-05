@@ -44,7 +44,7 @@ from agents.tools import (
 from core.intent_recognizer import BusinessAnalysis, BusinessQuestion, IntentCategory, IntentRecognizer, UrgencyLevel
 from core.citations import (
     ABSTAIN_TEXT, CITATION_INSTRUCTION, REFERENCE, CitationCheck, RetrievedSource, check_citations,
-    numbered_evidence, offset_references,
+    numbered_evidence, offset_references, verifiable_coverage,
 )
 from core.llm_utils import extract_text_content
 from monitor.tracing import (
@@ -65,10 +65,14 @@ def _validate_citations(content: str, sources: list[RetrievedSource], *, require
     with start_span("citation_validation", kind="citation_validation", stage=stage) as span:
         result = check_citations(content, len(sources), require_evidence=require_evidence, sources=sources)
         used = len(set(REFERENCE.findall(result.text)))
+        sourced_count = len(result.sourced)
+        synthesis_count = len(result.synthesis)
         span.update_attributes({
             "source_count": len(sources), "cited": result.cited,
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
             "omitted": result.omitted,
+            "sourced_sentences": sourced_count, "synthesis_sentences": synthesis_count,
+            "verifiable_coverage": verifiable_coverage(sourced_count, synthesis_count),
             "verbatim_passed": result.verbatim_passed, "verbatim_total": result.verbatim_total,
             "verbatim_failed_samples": list(result.verbatim_failed),
             "context_utilization": round(used / len(sources), 4) if sources else 0.0,
@@ -148,6 +152,8 @@ class AgentResponse:
     error_code: Optional[str] = None
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
     citation_out_of_range: int = 0
+    sourced_statements: list[str] = field(default_factory=list)
+    synthesis_statements: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -159,6 +165,8 @@ class AgentCallResult:
     status: str = "success"
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
     citation_out_of_range: int = 0
+    sourced_statements: list[str] = field(default_factory=list)
+    synthesis_statements: list[str] = field(default_factory=list)
 
 
 class AgentCallError(RuntimeError):
@@ -216,6 +224,8 @@ class OrchestratorResult:
     trace: Optional[Dict[str, Any]] = None
     retrieved_sources: list[RetrievedSource] = field(default_factory=list)
     citation_out_of_range: int = 0
+    sourced_statements: list[str] = field(default_factory=list)
+    synthesis_statements: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -367,6 +377,8 @@ class BaseAgent:
                     error_code="calculation_failed" if call_result.status == "failed" else None,
                     retrieved_sources=call_result.retrieved_sources,
                     citation_out_of_range=call_result.citation_out_of_range,
+                    sourced_statements=call_result.sourced_statements,
+                    synthesis_statements=call_result.synthesis_statements,
                 )
                 turn_span.update_attributes({
                     "success": resp_obj.success,
@@ -524,12 +536,17 @@ class BaseAgent:
                         return AgentCallResult(ABSTAIN_TEXT, tools_used, tool_traces, "abstained",
                                                citation_out_of_range=checked.out_of_range)
                     content = checked.text
+                    sourced_statements = list(checked.sourced)
+                    synthesis_statements = list(checked.synthesis)
                     summary = calculation_summary(tool_traces)
                     if summary and not self._needs_escalation(content):
                         # 纯计算只呈现函数结果，避免模型改写数值；知识解释保留原回答。
                         has_knowledge = any(q.kind != "calculation" or q.needs_clarification
                                             for q in req.analysis.questions) if req.analysis else True
                         content = summary + ("\n\n" + content if has_knowledge else "")
+                        if not has_knowledge:
+                            sourced_statements = []
+                            synthesis_statements = []
                     return AgentCallResult(
                         content=content,
                         tools_used=list(tools_used),
@@ -537,6 +554,8 @@ class BaseAgent:
                         status="partial" if getattr(resp, "stop_reason", None) == "max_tokens" else "success",
                         retrieved_sources=list(retrieved_sources),
                         citation_out_of_range=checked.out_of_range,
+                        sourced_statements=sourced_statements,
+                        synthesis_statements=synthesis_statements,
                     )
 
                 if turn_idx >= 0:
@@ -1046,15 +1065,18 @@ class ResponseComposer:
                 comp_span.set_error("all_agents_failed")
                 return AgentCallResult("抱歉，所有 Agent 均处理失败。", status="failed")
             if len(successful) == 1:
+                final = successful[0]
                 comp_span.update_attributes({
                     "mode": "single_passthrough",
                     "llm_called": False,
                     "status": status,
-                    "output_text": successful[0].content,
+                    "output_text": final.content,
                 })
-                return AgentCallResult(successful[0].content, status=status,
-                                       retrieved_sources=successful[0].retrieved_sources,
-                                       citation_out_of_range=out_of_range)
+                return AgentCallResult(
+                    final.content, status=status, retrieved_sources=final.retrieved_sources,
+                    citation_out_of_range=out_of_range, sourced_statements=final.sourced_statements,
+                    synthesis_statements=final.synthesis_statements,
+                )
             sources = []
             remapped = []
             for response in successful:
@@ -1141,8 +1163,11 @@ class ResponseComposer:
                         "status": final_status,
                         "output_text": content,
                     })
-                    return AgentCallResult(content, status=final_status, retrieved_sources=sources,
-                                           citation_out_of_range=out_of_range)
+                    return AgentCallResult(
+                        content, status=final_status, retrieved_sources=sources,
+                        citation_out_of_range=out_of_range, sourced_statements=list(checked.sourced),
+                        synthesis_statements=list(checked.synthesis),
+                    )
                 fallback_reason = "composer_empty_output"
             except Exception as ex:
                 logger.warning("Response Composer 失败，使用确定性合并: %s", ex)
@@ -1456,6 +1481,8 @@ class AgentOrchestrator:
             tool_traces=list(response.tool_traces),
             retrieved_sources=response.retrieved_sources,
             citation_out_of_range=response.citation_out_of_range,
+            sourced_statements=response.sourced_statements,
+            synthesis_statements=response.synthesis_statements,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=response.status if response.success else "failed",
@@ -1518,6 +1545,8 @@ class AgentOrchestrator:
             summary = calculation_summary(tool_traces)
             if summary:
                 composed.content = summary
+                composed.sourced_statements = []
+                composed.synthesis_statements = []
         if missing and not escalated and composed.status != "abstained":
             composed.status = "partial" if tool_traces else "failed"
             composed.content += "\n\n未完成计算：" + "、".join(q.text for q in missing)
@@ -1538,6 +1567,8 @@ class AgentOrchestrator:
             tool_traces=tool_traces,
             retrieved_sources=composed.retrieved_sources,
             citation_out_of_range=composed.citation_out_of_range,
+            sourced_statements=composed.sourced_statements,
+            synthesis_statements=composed.synthesis_statements,
             routing_reason=decision.reason,
             routing_confidence=decision.confidence,
             status=composed.status,
