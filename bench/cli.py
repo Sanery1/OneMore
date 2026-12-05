@@ -34,6 +34,7 @@ MANIFEST_PATH = BENCH_DIR / "frozen_manifest.json"
 
 FROZEN_TRACKED_FILES: List[str] = [
     "data/eval/suites/citation_v1.json",
+    "data/eval/suites/citation_v2.json",
     "data/eval/suites/e2e_fitness_v1.json",
     "data/eval/suites/judge_negative_anchors_v3.json",
     "data/eval/suites/rag_longdoc_hard_v1.json",
@@ -86,8 +87,11 @@ def _describe_item_counts(rel_path: str, path: pathlib.Path) -> Dict[str, int]:
         return {"dialog_cases": len(cases), "turns": turns}
     if "cases" in data and isinstance(data["cases"], list):
         cases = data["cases"]
-        pos = sum(1 for c in cases if isinstance(c, dict) and not c.get("is_negative"))
-        neg = sum(1 for c in cases if isinstance(c, dict) and c.get("is_negative"))
+        neg = sum(
+            1 for c in cases
+            if isinstance(c, dict) and c.get("is_negative", c.get("type") == "unsupported")
+        )
+        pos = sum(isinstance(c, dict) for c in cases) - neg
         return {"cases": len(cases), "positive": pos, "negative": neg}
     if "items" in data and isinstance(data["items"], list):
         return {"items": len(data["items"])}

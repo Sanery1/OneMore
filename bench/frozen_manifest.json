@@ -1,8 +1,8 @@
 {
   "schema_version": "1.1",
   "eol_normalization": "LF",
-  "frozen_at": "2026-12-02T18:21:18.802688+00:00",
-  "frozen_commit": "37232b6",
+  "frozen_at": "2026-12-05T13:19:23.544691+00:00",
+  "frozen_commit": "d1ed2d1",
   "tracked_files": {
     "data/eval/suites/citation_v1.json": {
       "sha256": "32e2c15f92a55244263fa4f3f2a9bddef6cc92fdc04b36ff9d381993d4ff3928",
@@ -11,6 +11,15 @@
         "cases": 8,
         "positive": 5,
         "negative": 3
+      }
+    },
+    "data/eval/suites/citation_v2.json": {
+      "sha256": "62046ca955ba74671f4658900e1e9c27897fc921dd50a71eb95d25e030b66465",
+      "bytes_lf": 12073,
+      "counts": {
+        "cases": 35,
+        "positive": 27,
+        "negative": 8
       }
     },
     "data/eval/suites/e2e_fitness_v1.json": {

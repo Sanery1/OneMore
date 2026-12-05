@@ -46,14 +46,16 @@ async def capture_suite(
             "message": case["query"], "user_id": "citation-eval",
             "conv_id": turn_id, "client_request_id": turn_id,
         })
-        resp.raise_for_status()
+        if resp.status_code < 500:
+            resp.raise_for_status()
         response = resp.json()
         result = {"case_id": case_id, "http_status": resp.status_code, "response": response}
         trace = None
-        if trace_store is not None:
-            trace = trace_store(response["request_id"])
-        elif fetch_trace:
-            trace_response = await client.get("/trace/full", params={"request_id": response["request_id"]})
+        request_id = response.get("request_id")
+        if request_id and trace_store is not None:
+            trace = trace_store(request_id)
+        elif request_id and fetch_trace:
+            trace_response = await client.get("/trace/full", params={"request_id": request_id})
             if trace_response.is_success:
                 trace = trace_response.json().get("trace") or {}
             else:
@@ -114,8 +116,8 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
             "false_abstention_rate": (false_refusals, positive), "case_pass": outcomes}
 
 
-def trace_metrics(captured: dict) -> tuple[int, int, list[float]]:
-    passed = total = 0
+def trace_metrics(captured: dict) -> tuple[int, int, list[float], int]:
+    passed = total = refused = 0
     utilization = []
     for row in captured["cases"]:
         for span in row.get("trace", []):
@@ -125,17 +127,19 @@ def trace_metrics(captured: dict) -> tuple[int, int, list[float]]:
             if "verbatim_passed" in attributes and "verbatim_total" in attributes:
                 passed += attributes["verbatim_passed"]
                 total += attributes["verbatim_total"]
-            if "context_utilization" in attributes:
+            if attributes.get("unsupported") is True:
+                refused += 1
+            elif "context_utilization" in attributes:
                 utilization.append(attributes["context_utilization"])
-    return passed, total, utilization
+    return passed, total, utilization, refused
 
 
 def print_trace_metrics(captured: dict) -> None:
-    passed, total, utilization = trace_metrics(captured)
+    passed, total, utilization, refused = trace_metrics(captured)
     rate = f"{passed / total:.2%}" if total else "未定义"
     average = f"{mean(utilization):.4f}" if utilization else "未定义"
     print(f"逐字通过率 {passed}/{total} = {rate}")
-    print(f"上下文利用率均值 {average}（{len(utilization)} 个校验 Span）")
+    print(f"上下文利用率均值 {average}（{len(utilization)} 个有效样本，{refused} 个拒答样本已排除）")
 
 
 def main() -> None:

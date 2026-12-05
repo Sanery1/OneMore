@@ -15,7 +15,7 @@ _QUOTE = r"「[^」]*」"
 _QUOTE_INTRO = r"(?:[，,；;]?[ \t]*(?:教材原文|原文摘录|教材摘录|原文|引文)[ \t]*[：:])?"
 _QUOTE_MARKUP = re.compile(
     rf"{_QUOTE_INTRO}[ \t]*(?P<quotes>{_QUOTE}(?:\s*{_QUOTE})*)"
-    rf"(?:\s*(?P<quoted_ref>{REFERENCE.pattern}))?|(?P<bare_ref>{REFERENCE.pattern})"
+    rf"\s*(?P<quoted_ref>{REFERENCE.pattern})|(?P<bare_ref>{REFERENCE.pattern})"
 )
 ABSTAIN_TEXT = "教材未覆盖这方面内容。你可以换个问法，或补充想了解的动作、饮食场景和具体条件。"
 _REFS_AFTER_SENTENCE = re.compile(r"([。！？!?\.])([ \t]*(?:\[[0-9]+\][ \t]*)+)")
@@ -128,8 +128,6 @@ def _check_verbatim(
     def record(match: re.Match) -> str:
         nonlocal out_of_range
         ref = match["quoted_ref"] or match["bare_ref"]
-        if ref is None:
-            return ""
         index = int(ref[1:-1])
         in_range = 1 <= index <= len(excerpts)
         out_of_range += not in_range

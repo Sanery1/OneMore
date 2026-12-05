@@ -44,7 +44,9 @@ def test_trace_metrics_ignores_v1_spans_without_verbatim_fields():
             "verbatim_passed": 0, "verbatim_total": 3, "context_utilization": 0.0,
         }},
     ]}, {"trace_http_status": 403}]}
-    assert trace_metrics(captured) == (1, 5, [.25, 0.0])
+    passed, total, utilization, refused = trace_metrics(captured)
+    assert (passed, total, utilization) == (1, 5, [.25, 0.0])
+    assert refused == 0
 
 
 @pytest.mark.asyncio
@@ -72,3 +74,51 @@ async def test_capture_fetches_only_the_requested_trace_and_keeps_citation_spans
     trace, = captured["cases"][0]["trace"]
     assert trace["kind"] == "citation_validation"
     assert trace["attributes"]["verbatim_passed"] == 1
+
+
+@pytest.mark.asyncio
+async def test_capture_keeps_server_errors_and_continues_to_the_next_case():
+    import httpx
+    from bench.citation_eval import capture_suite
+
+    requests = iter([
+        (503, {"request_id": "failed-id", "status": "failed"}),
+        (504, {"detail": "timeout"}),
+        (200, {"request_id": "success-id", "status": "success"}),
+    ])
+    traced_ids = []
+
+    def handler(request):
+        if request.method == "POST":
+            status, body = next(requests)
+            return httpx.Response(status, json=body)
+        traced_ids.append(request.url.params["request_id"])
+        return httpx.Response(200, json={"trace": {"spans": []}})
+
+    suite = {"cases": [{"case_id": key, "query": "测试"} for key in "ABC"]}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://test") as client:
+        captured = await capture_suite(client, suite, fetch_trace=True)
+
+    assert [row["http_status"] for row in captured["cases"]] == [503, 504, 200]
+    assert captured["cases"][1]["response"] == {"detail": "timeout"}
+    assert traced_ids == ["failed-id", "success-id"]
+
+
+def test_context_utilization_excludes_refusals_only_from_its_own_denominator(capsys):
+    from bench.citation_eval import print_trace_metrics
+
+    captured = {"cases": [
+        {"trace": [{"kind": "citation_validation", "attributes": {
+            "verbatim_passed": 2, "verbatim_total": 3, "context_utilization": .6, "unsupported": False,
+        }}]},
+        {"trace": [{"kind": "citation_validation", "attributes": {
+            "verbatim_passed": 1, "verbatim_total": 2, "context_utilization": 0.0, "unsupported": True,
+        }}]},
+        {"trace": [{"kind": "citation_validation", "attributes": {"context_utilization": 0.0}}]},
+    ]}
+
+    print_trace_metrics(captured)
+    assert capsys.readouterr().out.splitlines() == [
+        "逐字通过率 3/5 = 60.00%",
+        "上下文利用率均值 0.3000（2 个有效样本，1 个拒答样本已排除）",
+    ]

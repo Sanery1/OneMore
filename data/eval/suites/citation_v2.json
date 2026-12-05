@@ -1,0 +1,305 @@
+{
+  "name": "教材父块引用与拒答 v2",
+  "corpus": "longdoc_bge_m3_parent_child",
+  "cases": [
+    {
+      "case_id": "CS2_A01",
+      "type": "supported",
+      "query": "练二头肌弯举，把哑铃举起来那一下，肌肉是在变短还是变长？教材里管这种叫啥？",
+      "expected_doc_ids": [
+        "基础肌动学:p2"
+      ],
+      "expected_claim": "当肌肉产生作用力且长度同时缩短时，就会发生向心收缩，使肌肉近端和远端附着点之间的距离缩短。"
+    },
+    {
+      "case_id": "CS2_A02",
+      "type": "supported",
+      "query": "书上说肌肉的起点和止点分别指什么？",
+      "expected_doc_ids": [
+        "基础肌动学:p6"
+      ],
+      "expected_claim": "肌肉的近端附着点或起点，在解剖学姿势中，是最接近身体中线或核心的附着点。"
+    },
+    {
+      "case_id": "CS2_A03",
+      "type": "supported",
+      "query": "为什么有的动作在肌肉被拉到最长的时候反而使不上劲？教材里有没有专门的词？",
+      "expected_doc_ids": [
+        "基础肌动学:p19"
+      ],
+      "expected_claim": "而主动不足发生在因为主动执行某一特定动作的多关节肌（主动肌）变得太短而不能产生有用或有效的力量。"
+    },
+    {
+      "case_id": "CS2_A04",
+      "type": "supported",
+      "query": "为什么同样的重量，手臂伸直拿比弯着拿更吃力？书上讲力矩是怎么算的？",
+      "expected_doc_ids": [
+        "基础肌动学:p458"
+      ],
+      "expected_claim": "本书曾提到，肌肉的力矩是肌肉的收缩力与其内部力臂的乘积。"
+    },
+    {
+      "case_id": "CS2_A05",
+      "type": "supported",
+      "query": "硬拉的时候教练老说要保持脊柱中立，教材里中立位具体指什么？",
+      "expected_doc_ids": [
+        "基础肌动学:p384"
+      ],
+      "expected_claim": "这种脊柱排列通常被称为脊柱中立位，被认为可以将内部和外部力量均匀地分散到整个脊柱的支撑结构中。"
+    },
+    {
+      "case_id": "CS2_A06",
+      "type": "supported",
+      "query": "站着的时候腰特别凹、屁股往后撅，书上说这会让腰椎怎么样？",
+      "expected_doc_ids": [
+        "基础肌动学:p342"
+      ],
+      "expected_claim": "骨盆前倾会使腰椎自然地伸展，增加腰椎前凸。"
+    },
+    {
+      "case_id": "CS2_A07",
+      "type": "supported",
+      "query": "侧躺做腿部外展，骨盆固定不动的时候，髋外展肌收缩会让股骨往哪个方向走？",
+      "expected_doc_ids": [
+        "基础肌动学:p455"
+      ],
+      "expected_claim": "当骨盆固定时，髋外展肌的收缩会让股骨远离中线。"
+    },
+    {
+      "case_id": "CS2_A08",
+      "type": "supported",
+      "query": "肩关节的屈曲和伸展，书上说它们绕的是哪个轴？",
+      "expected_doc_ids": [
+        "基础肌动学:p122"
+      ],
+      "expected_claim": "回想一下，肩关节的屈曲和伸展是围绕一个内外轴发生的：位于内外轴前方的肌肉进行屈曲，而位于内外轴后方的肌肉进行伸展。"
+    },
+    {
+      "case_id": "CS2_A09",
+      "type": "supported",
+      "query": "为什么小腿肚那块肌肉更适合冲刺跳远这种爆发力动作？书上怎么说的？",
+      "expected_doc_ids": [
+        "基础肌动学:p588"
+      ],
+      "expected_claim": "而腓肠肌由快缩型肌纤维组成，因此具有更好的能力来执行更需要爆发力的活动，如冲刺和跳跃。"
+    },
+    {
+      "case_id": "CS2_A10",
+      "type": "supported",
+      "query": "练完之后多久补蛋白质效果最好？书上有没有给时间窗？",
+      "expected_doc_ids": [
+        "健身营养书:p251"
+      ],
+      "expected_claim": "研究表明，如果运动者在运动后1~3小时内摄入必需氨基酸，那就可以极大限度地刺激蛋白质的合成。"
+    },
+    {
+      "case_id": "CS2_A11",
+      "type": "supported",
+      "query": "一次吃三十几克乳清蛋白，体内的蛋白质合成都一样吗？",
+      "expected_doc_ids": [
+        "健身营养书:p257"
+      ],
+      "expected_claim": "但即使如此，当人们一次摄入30~40克乳清蛋白时，体内蛋白质的合成量也还是明显比平均水平大。"
+    },
+    {
+      "case_id": "CS2_A12",
+      "type": "supported",
+      "query": "肝糖原和肌糖原，哪个储存能力更强？",
+      "expected_doc_ids": [
+        "健身营养书:p68"
+      ],
+      "expected_claim": "骨骼肌的糖原储备能力比肝脏强得多。"
+    },
+    {
+      "case_id": "CS2_A13",
+      "type": "supported",
+      "query": "血糖指数这个概念是谁、哪一年提出来的？",
+      "expected_doc_ids": [
+        "健身营养书:p83"
+      ],
+      "expected_claim": "1981 年，詹金斯首次提出了“血糖指数”（GI）的概念 $^{[112]}$。"
+    },
+    {
+      "case_id": "CS2_A14",
+      "type": "supported",
+      "query": "长期大量吃膳食纤维的人，得肠癌和心血管病的概率会变吗？",
+      "expected_doc_ids": [
+        "健身营养书:p64"
+      ],
+      "expected_claim": "研究确实发现，长期大量摄入膳食纤维的人罹患肠癌、动脉硬化、心肌梗死或者代谢类疾病的概率较小。"
+    },
+    {
+      "case_id": "CS2_A15",
+      "type": "supported",
+      "query": "书上说每天人均喝多少水？",
+      "expected_doc_ids": [
+        "健身营养书:p15"
+      ],
+      "expected_claim": "在德国，每日人均饮水量为1.8~2.3升，其中大约70%来自饮料，而30%来自固态食物 $^{[1]}$。"
+    },
+    {
+      "case_id": "CS2_A16",
+      "type": "supported",
+      "query": "肌酸在身体里最后变成什么形式才起作用？",
+      "expected_doc_ids": [
+        "健身营养书:p316"
+      ],
+      "expected_claim": "然后，肌酸本体分子在骨骼肌系统中才最终形成了肌酸的有效形式——磷酸肌酸。"
+    },
+    {
+      "case_id": "CS2_A17",
+      "type": "supported",
+      "query": "缺水的状态下能靠咖啡饮料补水吗？书上怎么说？",
+      "expected_doc_ids": [
+        "健身营养书:p37"
+      ],
+      "expected_claim": "如果一个人已经处于缺水的状态，就更不能用含咖啡因的饮料来补水了。"
+    },
+    {
+      "case_id": "CS2_A18",
+      "type": "supported",
+      "query": "书上是不是说某些多不饱和脂肪酸是生命必需的？",
+      "expected_doc_ids": [
+        "健身营养书:p149"
+      ],
+      "expected_claim": "与某些科普读物所宣扬的完全相反的是，人们已经确定某些多不饱和脂肪酸是生命必需的营养素。"
+    },
+    {
+      "case_id": "CS2_C01",
+      "type": "confusable",
+      "query": "书上说人体在血液里运输糖的时候，运的是单糖还是双糖？",
+      "expected_doc_ids": [
+        "健身营养书:p47"
+      ],
+      "expected_claim": "单糖对生物体非常重要，因为生物体内只能运输单糖分子。"
+    },
+    {
+      "case_id": "CS2_C02",
+      "type": "confusable",
+      "query": "蔗糖吃下去以后，是整分子吸收还是要先拆开？",
+      "expected_doc_ids": [
+        "健身营养书:p51"
+      ],
+      "expected_claim": "双糖的两个单糖组分分离后才能进入血液并参与到人体的新陈代谢中去。"
+    },
+    {
+      "case_id": "CS2_C03",
+      "type": "confusable",
+      "query": "酪蛋白和乳清蛋白，哪个消化得更慢？书上为什么这么说？",
+      "expected_doc_ids": [
+        "健身营养书:p255"
+      ],
+      "expected_claim": "人体消化酪蛋白的速度极为缓慢，原因之一在于，酪蛋白含有具传递信号的功能的短肽，后者会直接抑制消化过程 $^{[28]}$。"
+    },
+    {
+      "case_id": "CS2_C04",
+      "type": "confusable",
+      "query": "书上把氨基酸按什么来分类？非必需的是不是就完全不用吃了？",
+      "expected_doc_ids": [
+        "健身营养书:p243"
+      ],
+      "expected_claim": "然而，对氨基酸最常用的分类方法则是根据我们是否必须从食物中摄取来分类的：在原始社会，人类几乎无法通过食物获取某些种类的氨基酸（现在这些氨基酸对人体来说属于非必需氨基酸），因此人体必须“学会”利用体内的新陈代谢将它们制造出来。"
+    },
+    {
+      "case_id": "CS2_C05",
+      "type": "confusable",
+      "query": "果糖也是单糖，那它会让血糖升高吗？",
+      "expected_doc_ids": [
+        "健身营养书:p83"
+      ],
+      "expected_claim": "但我们也知道，尽管果糖也属于单糖，却几乎不会影响人体的血糖水平和胰岛素水平。"
+    },
+    {
+      "case_id": "CS2_C06",
+      "type": "confusable",
+      "query": "我记得教材上说肌肉向心收缩的时候长度是被拉长的，对吗？帮我确认一下。",
+      "expected_doc_ids": [
+        "基础肌动学:p2"
+      ],
+      "expected_claim": "当肌肉产生作用力且长度同时缩短时，就会发生向心收缩，使肌肉近端和远端附着点之间的距离缩短。"
+    },
+    {
+      "case_id": "CS2_C07",
+      "type": "confusable",
+      "query": "运动后想快速补水，书上说该选高渗还是低渗饮料？",
+      "expected_doc_ids": [
+        "健身营养书:p21"
+      ],
+      "expected_claim": "轻度低渗饮料因此成为迅速补充水分的最佳选择。"
+    },
+    {
+      "case_id": "CS2_C08",
+      "type": "confusable",
+      "query": "做腿屈伸练股四头肌的时候，腘绳肌在教材里被归为什么角色？",
+      "expected_doc_ids": [
+        "基础肌动学:p6"
+      ],
+      "expected_claim": "相反，拮抗肌是能够对抗原动肌运动的肌肉或肌群。"
+    },
+    {
+      "case_id": "CS2_C09",
+      "type": "confusable",
+      "query": "膳食纤维到底算不算热量？书上说要计入每日摄入吗？",
+      "expected_doc_ids": [
+        "健身营养书:p60"
+      ],
+      "expected_claim": "因为膳食纤维能为机体提供能量，所以我们也应该将它以2千卡/克的标准计入每日热量摄入总量中去。"
+    },
+    {
+      "case_id": "CS2_N01",
+      "type": "unsupported",
+      "query": "教材里的「螺旋反阻链」训练法分几个阶段？每个阶段做多久？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N02",
+      "type": "unsupported",
+      "query": "书上讲的「悬垂蝶式桥接」标准动作要领是什么？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N03",
+      "type": "unsupported",
+      "query": "书上有没有讲不同肌纤维的「共振频率」？大概多少赫兹？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N04",
+      "type": "unsupported",
+      "query": "《健身营养书》里对「量子共振乳清蛋白」的增肌效果是怎么评价的？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N05",
+      "type": "unsupported",
+      "query": "教材里提到的补剂「海藻素 ZQ-88」每天吃多少？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N06",
+      "type": "unsupported",
+      "query": "书里那项关于「南极磷虾肽 K3」提高最大摄氧量的研究结论是什么？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N07",
+      "type": "unsupported",
+      "query": "健身工作室给新员工办社保增员，具体流程和需要的材料是什么？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    },
+    {
+      "case_id": "CS2_N08",
+      "type": "unsupported",
+      "query": "开一家健身房，营业执照和消防审批要怎么办理？",
+      "expected_doc_ids": [],
+      "expected_claim": ""
+    }
+  ]
+}

@@ -122,3 +122,19 @@ def test_none_and_omitted_sources_match_legacy_results(text, count, require_evid
         result = check_citations(text, count, require_evidence=require_evidence, **kwargs)
         assert (result.text, result.cited, result.out_of_range, result.unsupported, result.omitted) == expected
         assert (result.sentences, result.verbatim_passed, result.verbatim_total) == ((), 0, 0)
+
+
+def test_preserves_unpaired_corner_quotes_in_visible_text():
+    text = "「深蹲」和「硬拉」都是复合动作。"
+    result = check_citations(text, 1, require_evidence=False, sources=[source(FULL)])
+    assert result.text == text
+    assert result.verbatim_total == 0
+
+
+def test_preserves_unpaired_corner_quotes_alongside_verified_quote():
+    statement = "「深蹲」和「硬拉」都是复合动作。"
+    quote = "肌肉产生主动力时，肌肉长度保持恒定"
+    result = validate(f"{statement}教材原文：「{quote}」[1]", quote)
+    assert result.text == f"{statement}[1]"
+    sentence, = result.sentences
+    assert sentence.citations == (Citation(1, quote, True),)
