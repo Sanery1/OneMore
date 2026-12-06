@@ -8,6 +8,9 @@ import unicodedata
 
 REFERENCE = re.compile(r"\[([+-]?[0-9]+)\]")
 VERBATIM_MIN = 12
+FRAGMENT_MIN_LENGTH = 8
+FRAGMENT_START = "，；、："
+FRAGMENT_END = "：，；、"
 _MATCH_PUNCTUATION = str.maketrans(
     "", "", unicodedata.normalize("NFKC", "，。、；：！？（）「」『』“”‘’《》…—·-.,;:!?()[]\"'`~")
 )
@@ -45,6 +48,8 @@ CITATION_INSTRUCTION = (
     "只输出有出处的结论，省略标题、开场、额外背景和无出处的适用范围说明。"
     "如果教材未覆盖用户所问的对象，只输出：教材未覆盖这方面内容。"
     "只使用本轮服务端提供的编号，不复制摘录的脚注编号，不自行创造编号、书名、论文、链接或机构名。"
+    "每个句子必须以实质内容开头，不得以「，」「；」「、」「：」开头。"
+    "每个句子的正文必须承载完整命题并以句号结尾，不得以冒号、逗号或分号结尾。"
 )
 
 
@@ -96,6 +101,7 @@ class CitationCheck:
     verbatim_failed: tuple[str, ...] = ()
     sourced: tuple[str, ...] = ()
     synthesis: tuple[str, ...] = ()
+    dropped_fragments: int = 0
 
 
 def verifiable_coverage(sourced_count: int, synthesis_count: int) -> float:
@@ -114,6 +120,27 @@ def _split_sentences(text: str) -> Iterator[str]:
 
 def _has_text(sentence: str) -> bool:
     return bool(re.search(r"\w", REFERENCE.sub("", sentence)))
+
+
+def _is_fragment(sentence: str) -> bool:
+    """A line that carries no proposition: connector-only, dangling colon, or too short."""
+    body = REFERENCE.sub("", sentence).strip()
+    if len(body) < FRAGMENT_MIN_LENGTH:
+        return True
+    return body[0] in FRAGMENT_START or body[-1] in FRAGMENT_END
+
+
+def _filter_sentence_fragments(text: str, *, require_evidence: bool) -> tuple[list[str], int]:
+    retained = []
+    dropped = 0
+    for sentence in _split_sentences(text):
+        # Drop format noise without a proposition. Complete claims with no evidence
+        # remain in synthesis, and uncited prose outside the evidence path passes through.
+        if (REFERENCE.search(sentence) or (require_evidence and _has_text(sentence))) and _is_fragment(sentence):
+            dropped += 1
+        else:
+            retained.append(sentence)
+    return retained, dropped
 
 
 def _is_refusal(text: str, verified: bool) -> bool:
@@ -150,19 +177,20 @@ def check_citations(
     if sources is not None:
         return _check_verbatim(text, sources, require_evidence=require_evidence)
     indices = {str(index) for index in range(1, source_count + 1)}
-    cited = out_of_range = 0
+    cited = 0
+    out_of_range = sum(match[1] not in indices for match in REFERENCE.finditer(text))
 
     def strip_unknown(match: re.Match) -> str:
-        nonlocal cited, out_of_range
+        nonlocal cited
         if match[1] in indices:
             cited += 1
             return match[0]
-        out_of_range += 1
         return ""
 
     cleaned_fragments = []
     statements = []
-    for fragment in _split_sentences(text):
+    retained, dropped_fragments = _filter_sentence_fragments(text, require_evidence=require_evidence)
+    for fragment in retained:
         sentence = REFERENCE.sub(strip_unknown, fragment)
         cleaned_fragments.append(sentence)
         if _has_text(sentence):
@@ -172,6 +200,7 @@ def check_citations(
     return _layer_sentences(
         "".join(cleaned_fragments).strip(), statements,
         require_evidence=require_evidence, cited=cited, out_of_range=out_of_range,
+        dropped_fragments=dropped_fragments,
     )
 
 
@@ -180,7 +209,7 @@ def _check_verbatim(
 ) -> CitationCheck:
     excerpts = [normalize_for_match(source.excerpt) for source in sources]
     attempts: list[Citation] = []
-    failed_samples: list[str] = []
+    failure_by_attempt: dict[int, str] = {}
     out_of_range = 0
 
     def record(match: re.Match) -> str:
@@ -203,14 +232,15 @@ def _check_verbatim(
             and normalized in excerpts[index - 1]
         )
         attempts.append(Citation(index, quote, verified))
-        if not verified and len(failed_samples) < 3:
+        if not verified:
             original_quote = unquoted if unquoted is not None else (quoted[1:-1] if quoted else "")
             sample = original_quote[:60] if original_quote.strip() else "<无引文>"
-            failed_samples.append(f"{ref} {sample}")
+            failure_by_attempt[len(attempts)] = f"{ref} {sample}"
         return f"[{len(attempts)}]"
 
     # Temporary reference numbers keep failed attempts attached to their own sentences.
     marked = _QUOTE_MARKUP.sub(record, text)
+    retained, dropped_fragments = _filter_sentence_fragments(marked, require_evidence=require_evidence)
 
     def candidate(match: re.Match) -> Citation:
         return attempts[int(match[1]) - 1]
@@ -221,8 +251,11 @@ def _check_verbatim(
 
     sentences = []
     statements = []
-    for sentence in _split_sentences(marked):
-        refs = [candidate(match) for match in REFERENCE.finditer(sentence)]
+    kept_attempts = []
+    for sentence in retained:
+        indices = [int(match[1]) for match in REFERENCE.finditer(sentence)]
+        kept_attempts.extend(indices)
+        refs = [attempts[index - 1] for index in indices]
         has_text = _has_text(sentence)
         if not has_text and not refs:
             continue
@@ -234,12 +267,14 @@ def _check_verbatim(
         if has_text:
             statements.append((visible, verdict.verified))
 
-    clean = REFERENCE.sub(visible_reference, marked).strip()
+    clean = REFERENCE.sub(visible_reference, "".join(retained)).strip()
+    failed_samples = [failure_by_attempt[index] for index in kept_attempts if index in failure_by_attempt]
     return _layer_sentences(
         clean, statements, require_evidence=require_evidence,
         cited=len(REFERENCE.findall(clean)), out_of_range=out_of_range,
-        sentences=tuple(sentences), verbatim_passed=sum(ref.verified for ref in attempts),
-        verbatim_total=len(attempts), verbatim_failed=tuple(failed_samples),
+        sentences=tuple(sentences), verbatim_passed=sum(attempts[index - 1].verified for index in kept_attempts),
+        verbatim_total=len(kept_attempts), verbatim_failed=tuple(failed_samples[:3]),
+        dropped_fragments=dropped_fragments,
     )
 
 

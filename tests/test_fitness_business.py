@@ -78,12 +78,12 @@ async def test_model_gets_numbered_evidence_after_server_retrieval():
 
 @pytest.mark.asyncio
 async def test_uncited_generated_answer_is_returned_as_synthesis():
-    agent, _, manager = agent_with_search([text("跳过引用")], evidence())
+    agent, _, manager = agent_with_search([text("这是回答但没有提供引文。")], evidence())
     result = await agent.handle(req())
-    assert result.status == "success" and result.content == "跳过引用"
+    assert result.status == "success" and result.content == "这是回答但没有提供引文。"
     assert len(result.retrieved_sources) == 1
     assert result.sourced_statements == []
-    assert result.synthesis_statements == ["跳过引用"]
+    assert result.synthesis_statements == ["这是回答但没有提供引文。"]
     manager.search_with_rewrite.assert_awaited_once()
 
 
@@ -111,7 +111,9 @@ async def test_generation_does_not_force_provider_tool_choice(agent_class, inten
 
 @pytest.mark.asyncio
 async def test_model_cannot_switch_knowledge_topic():
-    agent, _, manager = agent_with_search([search("nutrition"), text(f"答复。「{STRENGTH_EXCERPT}」[1]")], evidence())
+    agent, _, manager = agent_with_search(
+        [search("nutrition"), text(f"这仍是与本题相关的回答。「{STRENGTH_EXCERPT}」[1]")], evidence(),
+    )
     result = await agent.handle(req())
     assert result.status == "success"
     manager.search_with_rewrite.assert_awaited_once()

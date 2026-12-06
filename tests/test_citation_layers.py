@@ -11,26 +11,26 @@ def check(text, sources=SOURCES):
 
 
 def test_all_sourced_sentences_preserve_order_and_punctuation():
-    result = check(f"第一句。「{EXCERPT}」[1] 第二句「{EXCERPT}」[1]。")
+    result = check(f"这是第一条完整结论。「{EXCERPT}」[1] 这是第二条完整结论「{EXCERPT}」[1]。")
 
     assert not result.unsupported
-    assert result.sourced == ("第一句。[1]", "第二句[1]。")
+    assert result.sourced == ("这是第一条完整结论。[1]", "这是第二条完整结论[1]。")
     assert result.synthesis == ()
     assert len(result.sourced) + len(result.synthesis) == 2
     assert result.omitted == 0
-    assert result.text == "第一句。[1]\n第二句[1]。"
+    assert result.text == "这是第一条完整结论。[1]\n这是第二条完整结论[1]。"
 
 
 def test_mixed_layers_preserve_text_and_keep_failed_attempts_on_their_own_sentences():
     result = check(
-        f"整理甲：[1]数值  10.5。依据甲。「{EXCERPT}」[1]"
-        f"整理乙！[15]依据乙「{EXCERPT}」[1]。"
+        f"整理甲：[1]数值  10.5。这是第一条原文依据。「{EXCERPT}」[1]"
+        f"这是第二条整理内容！[15]这是第二条原文依据「{EXCERPT}」[1]。"
     )
 
     assert not result.unsupported
-    assert result.sourced == ("依据甲。[1]", "依据乙[1]。")
-    assert result.synthesis == ("整理甲：数值  10.5。", "整理乙！")
-    assert result.text == "整理甲：数值  10.5。\n依据甲。[1]\n整理乙！\n依据乙[1]。"
+    assert result.sourced == ("这是第一条原文依据。[1]", "这是第二条原文依据[1]。")
+    assert result.synthesis == ("整理甲：数值  10.5。", "这是第二条整理内容！")
+    assert result.text == "整理甲：数值  10.5。\n这是第一条原文依据。[1]\n这是第二条整理内容！\n这是第二条原文依据[1]。"
     assert result.omitted == len(result.synthesis) == 2
     assert result.out_of_range == 1
     assert [sentence.dropped for sentence in result.sentences] == [(1,), (), (15,), ()]
@@ -38,13 +38,13 @@ def test_mixed_layers_preserve_text_and_keep_failed_attempts_on_their_own_senten
 
 @pytest.mark.parametrize("sources", [SOURCES, None], ids=["verbatim", "legacy"])
 def test_all_unsourced_statements_are_still_returned(sources):
-    result = check("第一句有内容.[15]第二句也有内容。", sources)
+    result = check("第一句也有内容.[15]第二句也有内容。", sources)
 
     assert not result.unsupported
     assert result.sourced == ()
-    assert result.synthesis == ("第一句有内容.", "第二句也有内容。")
+    assert result.synthesis == ("第一句也有内容.", "第二句也有内容。")
     assert result.omitted == len(result.synthesis) == 2
-    assert result.text == "第一句有内容.\n第二句也有内容。"
+    assert result.text == "第一句也有内容.\n第二句也有内容。"
     assert (result.cited, result.out_of_range) == (0, 1)
 
 
@@ -73,21 +73,21 @@ def test_reference_only_fragments_never_enter_either_layer(text, sources):
 
 
 def test_legacy_and_verbatim_share_disposition_for_equivalent_evidence():
-    legacy = check("第一句。[1] 第二句没有证据。[15]", None)
-    verbatim = check(f"第一句。「{EXCERPT}」[1] 第二句没有证据。[15]")
+    legacy = check("第一句话有教材依据。[1] 第二句没有证据。[15]", None)
+    verbatim = check(f"第一句话有教材依据。「{EXCERPT}」[1] 第二句没有证据。[15]")
 
-    assert legacy.sourced == verbatim.sourced == ("第一句。[1]",)
+    assert legacy.sourced == verbatim.sourced == ("第一句话有教材依据。[1]",)
     assert legacy.synthesis == verbatim.synthesis == ("第二句没有证据。",)
-    assert legacy.text == verbatim.text == "第一句。[1]\n第二句没有证据。"
+    assert legacy.text == verbatim.text == "第一句话有教材依据。[1]\n第二句没有证据。"
     assert legacy.omitted == verbatim.omitted == 1
 
 
 def test_each_path_uses_its_own_evidence_criterion():
-    legacy = check("编号[1]在句中。参考《教材》[1]。有效编号[1]。", None)
+    legacy = check("引用编号[1]出现在句中。参照《教材》中的解释[1]。这个编号在有效范围内[1]。", None)
     verbatim = check(f"参考《教材》时，「{EXCERPT}」[1]仍有实质文字。")
 
-    assert legacy.sourced == ("有效编号[1]。",)
-    assert legacy.synthesis == ("编号在句中。", "参考《教材》。")
+    assert legacy.sourced == ("这个编号在有效范围内[1]。",)
+    assert legacy.synthesis == ("引用编号出现在句中。", "参照《教材》中的解释。")
     assert verbatim.sourced == ("参考《教材》时，[1]仍有实质文字。",)
     assert verbatim.synthesis == ()
 

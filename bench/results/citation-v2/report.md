@@ -183,3 +183,77 @@ python -m bench.citation_eval --suite data/eval/suites/citation_v2.json --respon
 ```
 
 后续裁判实验沿用这份固定抓包和人工仲裁，盲审提交及待评审问题见 [裁判评审交接](judge-comparison/handoff.md)。
+## 第五轮与悬空引用修复
+
+生成指令新增完整句及标点约束。校验在分层前过滤符合碎片规则的句子，并将其引用排除出逐字统计。`citation_validation` Trace 记录 `dropped_fragments`。
+
+### 第四轮三题回放
+
+[第 4 轮抓包](responses-run-4.json) 保存 API 可见正文及校验统计。三题的 Trace 没有校验前的模型原始文本，因此用抓包的可见正文原样走基线和修复后的 legacy `check_citations`，核对挂接位置、拒答和剩余句序。逐字计数由另有有效原文引文的测试覆盖。
+
+| 引用位置 | `unsupported` 改前 → 改后 | `dropped_fragments` 改前 → 改后 | 可见正文 |
+| --- | --- | --- | --- |
+| `CS2_A06` #5 | `false` → `false` | 无字段 → 4 | `教材对应这类姿势也给出了练习方向：[1]` 已移除（6 行 → 2 行） |
+| `CS2_C08` #5 | `false` → `false` | 无字段 → 2 | `；教材在股直肌条目中也指出：[1]。` 已移除（6 行 → 4 行） |
+| `CS2_A14` #3 | `false` → `false` | 无字段 → 1 | `，并且[1]` 已移除（6 行 → 5 行） |
+
+三条指定引用均无残留。其余保留行逐行比对一致，原顺序也保持。工单规定的形式条件还命中了以下四行：
+
+- `CS2_A06` 中的 `这种站姿与骨盆位置直接相关：[2]`、`导致前倾的原因之一是髋屈肌紧张：[4]`、`另一类相关因素是腹部肌力：[5]`。
+- `CS2_C08` 中的 `；同一段还以膝伸为例：[2]。`。
+
+`CS2_A06` 的前三条额外命中包含实质信息。冒号结尾这一规则会移除这类行，因此回放无法满足该题其余内容全部保留的预期。
+
+### 第四轮与第五轮实测
+
+| 指标 | 第 4 轮（旧提示词与校验） | 第 5 轮（新提示词与校验） |
+| --- | --- | --- |
+| 碎片过滤总数 | 未记录该字段 | 3 |
+| 假拒答 | 0/27（0.00%） | 0/25（0.00%） |
+| 正确拒答 | 7/8（87.50%） | 8/8（100.00%） |
+| 逐字通过率 | 115/130（88.46%） | 110/121（90.91%） |
+| 可核查覆盖率均值 | 0.8048（28 条非拒答，排除 7 条拒答） | 0.8622（25 条非拒答，排除 8 条拒答） |
+| HTTP 200 | 35/35 | 33/35 |
+
+第 5 轮 `CS2_A17` 过滤 2 个碎片，`CS2_C06` 过滤 1 个。`CS2_A04` 与 `CS2_A06` 返回 HTTP 503（`agent_failed`），已排除在各指标的分母外，抓包保留这两条失败记录。第 5 轮为单轮观测，提示词、校验统计和有效样本均有变化，不能直接用轮间差值估计修复效果。
+
+修复移除了按规则识别出的悬空引用，工单提到的 4.7%「无法判定」应有下调空间。该数字来自工单，仓库最终第 4 轮仲裁为 4/106（3.77%）。本轮未重判人工标注，第 5 轮尚无实测「无法判定」比例。
+
+[第 4 轮抓包](responses-run-4.json) · [第 5 轮抓包](responses-run-5.json)
+
+### 测试与基线
+
+从 `origin/main` 全新克隆，`git log --oneline -1` 为 `6877638 bench: archive citation fidelity evaluations for review`。`mingw32-make test PYTHON=.venv/Scripts/python.exe` 得到 447 通过、5 跳过、1 条警告。`python -m bench.cli freeze-check` 通过。题卷形状检查得到 35 题、0 错误、11 条警告。`git diff --stat -- bench/frozen_manifest.json data/eval/suites/` 输出为空。
+
+新增 [`test_citation_fragments.py`](../../../tests/test_citation_fragments.py)，共 12 个测试用例，覆盖以下行为：
+
+- 三条实际碎片的裸编号和有效逐字引用变体均被剔除，逐字通过数、总数和失败样本均不计入。
+- 普通完整句和以「但是」开头的完整句正常分层，两个引用校验路径结果一致。
+- 碎片与完整句混排时保留其余句序、分层和引用计数。
+- legacy 在两种 `require_evidence` 模式下均移除带引用碎片，非证据模式下保留不带引用的短回复。
+
+以下既有测试受原夹具短句影响。补齐夹具正文及相应文本期望，保留原行为断言：
+
+| 测试 | 原因和调整 |
+| --- | --- |
+| `test_all_sourced_sentences_preserve_order_and_punctuation` | 两条旧占位句过短，换成完整句后继续核对标点、句序和双层计数。 |
+| `test_mixed_layers_preserve_text_and_keep_failed_attempts_on_their_own_sentences` | 证据句及第二条整理句过短，补完整正文并保留编号、空格、标点和失败归属断言。 |
+| `test_all_unsourced_statements_are_still_returned` | 首句含标点也不足 8 字，补足正文，继续测试两条无证据句和英文句点后的越界编号。 |
+| `test_legacy_and_verbatim_share_disposition_for_equivalent_evidence` | 首条有证据占位句过短，替换后保留两个路径的正文与分层等价断言。 |
+| `test_each_path_uses_its_own_evidence_criterion` | 三条 legacy 占位句过短，补足正文后仍分别测试中间编号、自由来源及有效句尾编号。 |
+| `test_verbatim_quote_preserves_model_text_but_never_renders_it` | 正文过短，换成长句并保留逐字通过、原文剥离和计数断言。 |
+| `test_rewritten_short_or_empty_quote_is_dropped` | 只补完整正文，保留改写、短引文、空引文用例及其失败断言。 |
+| `test_failed_verbatim_samples_keep_only_the_first_three_and_truncate_quotes` | 四条原有占位句过短，补成完整句，仍检查最多三条失败样本及截断长度。 |
+| `test_verbatim_minimum_has_an_exact_twelve_character_boundary` | 延长引用所在主张，两个 12 字边界用例和断言沿用原值。 |
+| `test_sources_length_controls_range_and_preserves_the_other_sentence` | 两条短句改成完整句，保留越界判定和逐句归属断言。 |
+| `test_bare_marker_and_ambiguous_adjacent_quotes_are_dropped` | 只延长结论，继续测试三种无效摘录格式。 |
+| `test_quote_punctuation_and_source_footnotes_do_not_create_sentences_or_attempts` | 延长正文，保留摘录内标点和脚注不会产生额外句子或尝试的断言。 |
+| `test_none_and_omitted_sources_match_legacy_results` | 延长三组短正文，继续逐字段比较省略 sources 和显式 None。 |
+| `test_additional_quote_formats_use_the_same_verbatim_check` | 延长结论，四种摘录写法仍走相同的逐字校验。 |
+| `test_additional_quote_formats_bound_the_text_to_200_characters` | 延长前后正文，摘录长度仍为 200 和 201，保留两边正文可见及匹配结果断言。 |
+| `test_unnumbered_quote_label_is_hidden_without_claiming_the_next_reference` | 延长后一条结论，仍验证无编号标签不会吞掉下一条的引用。 |
+| `test_labeled_quote_keeps_verbatim_minimum_and_rejects_rewritten_text` | 延长两条结论，短引文和改写引文仍按原值失败。 |
+| `test_chat_carries_retrieved_parent_from_the_tool_trace` | 换成长主张与完整整理句，保留 HTTP 透传断言并增加碎片 Trace 计数断言。 |
+| `test_uncited_sentence_is_kept_in_synthesis_layer` | 延长首条有证据结论，保留无证据句、越界编号和混合范围限定断言。 |
+| `test_uncited_generated_answer_is_returned_as_synthesis` | 把四字占位文本换成完整无引用回答，仍要求成功并保留在整理层。 |
+| `test_model_cannot_switch_knowledge_topic` | 把短占位答复换成完整答复，仍要求越权检索失败且原任务成功。 |

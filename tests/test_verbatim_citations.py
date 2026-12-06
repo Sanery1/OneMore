@@ -23,8 +23,8 @@ def validate(text, *excerpts, source_count=None):
     ("ＡＴＰ（供能），肌肉主动产生张力！", "ATP(供能), 肌肉主动产生张力."),
 ])
 def test_verbatim_quote_preserves_model_text_but_never_renders_it(quote, excerpt):
-    result = validate(f"肌肉产生力量。教材原文：「{quote}」[1]", excerpt)
-    assert result.text == "肌肉产生力量。[1]"
+    result = validate(f"肌肉收缩时会产生力量。教材原文：「{quote}」[1]", excerpt)
+    assert result.text == "肌肉收缩时会产生力量。[1]"
     assert (result.verbatim_passed, result.verbatim_total) == (1, 1)
     assert result.verbatim_failed == ()
     assert (result.cited, result.out_of_range, result.omitted) == (1, 0, 0)
@@ -42,12 +42,12 @@ def test_verbatim_quote_preserves_model_text_but_never_renders_it(quote, excerpt
     "",
 ])
 def test_rewritten_short_or_empty_quote_is_dropped(quote):
-    result = validate(f"声称的事实。「{quote}」[1]", FULL)
-    assert not result.unsupported and result.text == "声称的事实。"
-    assert result.synthesis == ("声称的事实。",)
+    result = validate(f"这是模型声称的事实。「{quote}」[1]", FULL)
+    assert not result.unsupported and result.text == "这是模型声称的事实。"
+    assert result.synthesis == ("这是模型声称的事实。",)
     assert (result.verbatim_passed, result.verbatim_total, result.out_of_range) == (0, 1, 0)
     sentence, = result.sentences
-    assert sentence.text == "声称的事实。"
+    assert sentence.text == "这是模型声称的事实。"
     assert not sentence.verified and sentence.citations == ()
     assert sentence.dropped == (1,)
 
@@ -55,7 +55,8 @@ def test_rewritten_short_or_empty_quote_is_dropped(quote):
 def test_failed_verbatim_samples_keep_only_the_first_three_and_truncate_quotes():
     rewritten = "肌肉在主动用力时仍旧维持原有长度。" * 5
     result = validate(
-        f"改写。「{rewritten}」[1]\n空引文。「」[1]\n没有引文。[2]\n第四条。[3]",
+        f"第一句话使用改写的引文。「{rewritten}」[1]\n第二句话使用空引文。「」[1]\n"
+        "第三句话没有提供引文。[2]\n第四句话只有引用编号。[3]",
         FULL, SECOND, FULL,
     )
 
@@ -69,18 +70,18 @@ def test_failed_verbatim_samples_keep_only_the_first_three_and_truncate_quotes()
 ])
 def test_verbatim_minimum_has_an_exact_twelve_character_boundary(quote, verified):
     source_text = "股四头肌与臀大肌协同发力"
-    result = validate(f"一条结论。「{quote}」[1]", source_text)
+    result = validate(f"这是一条完整的结论。「{quote}」[1]", source_text)
     assert result.sentences[0].verified is verified
 
 
 def test_sources_length_controls_range_and_preserves_the_other_sentence():
-    result = validate(f"第一句。「{FULL}」[1]\n第二句。「{FULL}」[4]", FULL, source_count=7)
+    result = validate(f"第一句话有教材依据。「{FULL}」[1]\n第二句话没有有效出处。「{FULL}」[4]", FULL, source_count=7)
     assert result.verbatim_total == 2 and result.verbatim_passed == 1
     assert result.out_of_range == 1
     assert result.sentences[0].dropped == ()
     assert result.sentences[1].dropped == (4,)
     assert "[1]" in result.text and "[4]" not in result.text and "第二句" in result.text
-    assert result.synthesis == ("第二句。",)
+    assert result.synthesis == ("第二句话没有有效出处。",)
 
 
 def test_two_quotes_on_a_sentence_are_independent():
@@ -106,16 +107,16 @@ def test_one_of_two_quotes_can_fail_without_losing_the_sentence():
     f"「前缀「{FULL}」[1]",
 ])
 def test_bare_marker_and_ambiguous_adjacent_quotes_are_dropped(suffix):
-    result = validate("结论。" + suffix, FULL)
+    result = validate("这是一条完整的结论。" + suffix, FULL)
     assert not result.unsupported
-    assert result.text == "结论。" and result.synthesis == ("结论。",)
+    assert result.text == "这是一条完整的结论。" and result.synthesis == ("这是一条完整的结论。",)
     assert result.sentences[0].dropped == (1,)
     assert result.verbatim_total == 1
 
 
 def test_quote_punctuation_and_source_footnotes_do_not_create_sentences_or_attempts():
     quote = "肌肉主动产生主动力。\n[88]长度仍保持不变。"
-    result = validate(f"这是一个结论。「{quote}」[1]", quote)
+    result = validate(f"这是一个完整的结论。「{quote}」[1]", quote)
     assert len(result.sentences) == 1
     assert result.sentences[0].citations == (Citation(1, quote, True),)
     assert result.verbatim_total == 1 and result.out_of_range == 0
@@ -127,11 +128,12 @@ def test_normalization_uses_only_the_specified_punctuation_and_whitespace():
 
 
 @pytest.mark.parametrize(("text", "count", "require_evidence", "expected"), [
-    ("第一句。[1] 第二句没有出处。[15]", 1, True, ("第一句。[1]\n第二句没有出处。", 1, 1, False, 1)),
+    ("第一句话有教材依据。[1] 第二句没有出处。[15]", 1, True,
+     ("第一句话有教材依据。[1]\n第二句没有出处。", 1, 1, False, 1)),
     ("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, True,
      ("教材没有提到该动作。\n相邻动作可用其他练法[1]。", 1, 0, False, 1)),
-    (" 带编号。[1] [8] ", 1, False, ("带编号。[1]", 1, 1, False, 0)),
-    ("「普通句子」[1]。", 1, True, ("「普通句子」[1]。", 1, 0, False, 0)),
+    (" 这一完整结论带有编号。[1] [8] ", 1, False, ("这一完整结论带有编号。[1]", 1, 1, False, 0)),
+    ("「这是一个普通句子」[1]。", 1, True, ("「这是一个普通句子」[1]。", 1, 0, False, 0)),
 ])
 def test_none_and_omitted_sources_match_legacy_results(text, count, require_evidence, expected):
     for kwargs in ({}, {"sources": None}):
@@ -163,9 +165,9 @@ def test_preserves_unpaired_corner_quotes_alongside_verified_quote():
     "“{quote}”[1]",
 ])
 def test_additional_quote_formats_use_the_same_verbatim_check(markup):
-    result = validate("一条结论。" + markup.format(quote=FULL), FULL)
+    result = validate("这是一条完整的结论。" + markup.format(quote=FULL), FULL)
 
-    assert result.text == "一条结论。[1]"
+    assert result.text == "这是一条完整的结论。[1]"
     sentence, = result.sentences
     assert sentence.citations == (Citation(1, FULL, True),)
     assert (result.verbatim_passed, result.verbatim_total) == (1, 1)
@@ -176,26 +178,26 @@ def test_additional_quote_formats_use_the_same_verbatim_check(markup):
 def test_additional_quote_formats_bound_the_text_to_200_characters(markup, length):
     quote = "这" * length
     marked_quote = markup.format(quote=quote)
-    result = validate(f"前一句。{marked_quote}[1]。后一句。", quote)
+    result = validate(f"前一条完整的结论。{marked_quote}[1]。后一条完整的结论。", quote)
 
     assert result.verbatim_total == 1
     if length == 200:
         assert result.verbatim_passed == 1
-        assert result.text == "前一句。[1]\n后一句。"
+        assert result.text == "前一条完整的结论。[1]\n后一条完整的结论。"
     else:
         assert result.verbatim_passed == 0
         visible = marked_quote.removeprefix("教材原文：")
-        assert result.synthesis == ("前一句。", f"{visible}。", "后一句。")
+        assert result.synthesis == ("前一条完整的结论。", f"{visible}。", "后一条完整的结论。")
 
 
 @pytest.mark.parametrize("separator", ["。", "。\n", "\n", ". "])
 def test_unnumbered_quote_label_is_hidden_without_claiming_the_next_reference(separator):
-    result = validate(f"教材原文：{FULL}{separator}下一句[1]。", FULL)
+    result = validate(f"教材原文：{FULL}{separator}下一句是独立的结论[1]。", FULL)
 
-    assert result.synthesis == (FULL + separator.rstrip(), "下一句。")
+    assert result.synthesis == (FULL + separator.rstrip(), "下一句是独立的结论。")
     assert result.verbatim_passed == 0
     assert result.verbatim_failed == ("[1] <无引文>",)
-    assert result.text == f"{FULL}{separator.rstrip()}\n下一句。"
+    assert result.text == f"{FULL}{separator.rstrip()}\n下一句是独立的结论。"
 
 
 def test_ordinary_colon_is_not_a_quote_label():
@@ -206,8 +208,10 @@ def test_ordinary_colon_is_not_a_quote_label():
 
 
 def test_labeled_quote_keeps_verbatim_minimum_and_rejects_rewritten_text():
-    result = validate(f"第一句。原文：{FULL[:8]}[1]。第二句。原文摘录：{SECOND}[1]", FULL)
+    result = validate(
+        f"第一句话有完整的表述。原文：{FULL[:8]}[1]。第二句话也有完整的表述。原文摘录：{SECOND}[1]", FULL,
+    )
 
-    assert result.synthesis == ("第一句。", "第二句。")
+    assert result.synthesis == ("第一句话有完整的表述。", "第二句话也有完整的表述。")
     assert (result.verbatim_passed, result.verbatim_total) == (0, 2)
     assert result.verbatim_failed == (f"[1] {FULL[:8]}", f"[1] {SECOND}")

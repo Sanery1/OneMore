@@ -71,6 +71,7 @@ def _validate_citations(content: str, sources: list[RetrievedSource], *, require
             "source_count": len(sources), "cited": result.cited,
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
             "omitted": result.omitted,
+            "dropped_fragments": result.dropped_fragments,
             "sourced_sentences": sourced_count, "synthesis_sentences": synthesis_count,
             "verifiable_coverage": verifiable_coverage(sourced_count, synthesis_count),
             "verbatim_passed": result.verbatim_passed, "verbatim_total": result.verbatim_total,

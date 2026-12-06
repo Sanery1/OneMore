@@ -95,7 +95,8 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     orch._pool[AgentType.NUTRITION][0].set_shared_tools(build_shared_rag_tools(manager))
     failed_quote = "训练前可以逐步增加活动范围"
     model.messages.create.return_value = text_response(
-        f"这是教材原文。「{excerpt}」[1]「{failed_quote}」[999] 补充说明。"
+        f"教材说明了恢复所需营养。「{excerpt}」[1]「{failed_quote}」[999] 这是附加的完整说明。"
+        f"\n，并且「{excerpt}」[1]"
     )
     result = (await http.post("/chat", json=body())).json()
     trace = orch.get_full_trace(result["request_id"])
@@ -111,12 +112,13 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert validation["attributes"]["citation_out_of_range"] == 1
     assert validation["attributes"]["verbatim_passed"] == 1
     assert validation["attributes"]["verbatim_total"] == 2
+    assert validation["attributes"]["dropped_fragments"] == 1
     assert validation["attributes"]["verbatim_failed_samples"] == [f"[999] {failed_quote}"]
     assert validation["attributes"]["context_utilization"] == 1.0
     assert "「" not in result["response"] and excerpt not in result["response"]
-    assert result["response"] == "这是教材原文。[1]\n补充说明。"
-    assert result["sourced_statements"] == ["这是教材原文。[1]"]
-    assert result["synthesis_statements"] == ["补充说明。"]
+    assert result["response"] == "教材说明了恢复所需营养。[1]\n这是附加的完整说明。"
+    assert result["sourced_statements"] == ["教材说明了恢复所需营养。[1]"]
+    assert result["synthesis_statements"] == ["这是附加的完整说明。"]
     assert result["verifiable_coverage"] == validation["attributes"]["verifiable_coverage"] == 0.5
     assert validation["attributes"]["sourced_sentences"] == validation["attributes"]["synthesis_sentences"] == 1
     assert (await http.post("/chat", json=body())).json() == result
@@ -172,11 +174,11 @@ async def test_chat_uses_final_composer_layers(services, monkeypatch):
 def test_uncited_sentence_is_kept_in_synthesis_layer():
     from core.citations import check_citations
 
-    checked = check_citations("第一句。[1] 第二句没有出处。[15]", 1, require_evidence=True)
+    checked = check_citations("第一句话有教材依据。[1] 第二句没有出处。[15]", 1, require_evidence=True)
     assert checked.cited == checked.out_of_range == 1
     assert not checked.unsupported and checked.omitted == 1
     assert checked.synthesis == ("第二句没有出处。",)
-    assert checked.text == "第一句。[1]\n第二句没有出处。"
+    assert checked.text == "第一句话有教材依据。[1]\n第二句没有出处。"
     assert "[15]" not in checked.text
     limited = check_citations("教材没有提到该动作。相邻动作可用其他练法[1]。", 1, require_evidence=True)
     assert not limited.unsupported
