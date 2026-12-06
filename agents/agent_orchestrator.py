@@ -60,6 +60,22 @@ from monitor.tracing import (
 logger = logging.getLogger(__name__)
 
 
+async def _retry_with_more_output_tokens(
+    client: AsyncAnthropic, request_kwargs: Dict[str, Any], *, timeout: float, span_name: str,
+):
+    max_tokens = request_kwargs["max_tokens"] * 2
+    with start_span(span_name, kind="llm_call", max_tokens=max_tokens, llm_called=True) as span:
+        response = await asyncio.wait_for(
+            client.messages.create(**{**request_kwargs, "max_tokens": max_tokens}), timeout=timeout,
+        )
+        span.set_usage_from_response(response, model=request_kwargs["model"])
+        span.update_attributes({
+            "stop_reason": getattr(response, "stop_reason", None),
+            "output_text": extract_text_content(response.content),
+        })
+        return response
+
+
 def _validate_citations(content: str, sources: list[RetrievedSource], *, require_evidence: bool,
                         stage: str) -> CitationCheck:
     with start_span("citation_validation", kind="citation_validation", stage=stage) as span:
@@ -72,6 +88,7 @@ def _validate_citations(content: str, sources: list[RetrievedSource], *, require
             "citation_out_of_range": result.out_of_range, "unsupported": result.unsupported,
             "omitted": result.omitted,
             "dropped_fragments": result.dropped_fragments,
+            "dropped_fragment_samples": list(result.dropped_fragment_samples),
             "sourced_sentences": sourced_count, "synthesis_sentences": synthesis_count,
             "verifiable_coverage": verifiable_coverage(sourced_count, synthesis_count),
             "verbatim_passed": result.verbatim_passed, "verbatim_total": result.verbatim_total,
@@ -488,8 +505,10 @@ class BaseAgent:
                             }
                             for spec in tools.values()
                         ]
+                    span_name = f"llm_call:{self.agent_type.value}#{turn_idx + 1}"
+                    timeout = max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15))
                     with start_span(
-                        f"llm_call:{self.agent_type.value}#{turn_idx + 1}",
+                        span_name,
                         kind="llm_call",
                         model=self._model,
                         agent_type=self.agent_type.value,
@@ -499,17 +518,24 @@ class BaseAgent:
                     ) as llm_span:
                         resp = await asyncio.wait_for(
                             self._client.messages.create(**request_kwargs),
-                            timeout=max(1, _env_float("ECHOMIND_LLM_TIMEOUT_S", 15)),
+                            timeout=timeout,
                         )
                         llm_span.set_usage_from_response(resp, model=self._model)
                         tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
+                        stop_reason = getattr(resp, "stop_reason", None)
+                        output_text = extract_text_content(resp.content)
                         llm_span.update_attributes({
                             "llm_called": True,
-                            "stop_reason": getattr(resp, "stop_reason", None),
+                            "stop_reason": stop_reason,
                             "tool_use_count": len(tool_uses),
                             "tool_use_names": [self._block_value(b, "name") for b in tool_uses],
-                            "output_text": extract_text_content(resp.content),
+                            "output_text": output_text,
                         })
+                    if stop_reason == "max_tokens" and not tool_uses and not output_text.strip():
+                        resp = await _retry_with_more_output_tokens(
+                            self._client, request_kwargs, timeout=timeout, span_name=f"{span_name}:retry",
+                        )
+                        tool_uses = [block for block in (resp.content or []) if self._block_type(block) == "tool_use"]
                 if not tool_uses:
                     content = extract_text_content(resp.content).strip()
                     if not content:
@@ -861,7 +887,7 @@ class GeneralAgent(BaseAgent):
         handoff_conditions=('已确认的个人健康评估升级场景', 'P01/P02或用户要求人工'),
         tool_scope=('search_knowledge_base', 'inspect_request_context', 'suggest_required_fields'),
         temperature=0.3,
-        max_tokens=900,
+        max_tokens=1800,
     )
     system_prompt = """你是本系统的通用问答角色，负责健身相关通用概念、普通健身政策、一般日常习惯和服务范围说明。
 用户明确要求的BMI、体脂公式估算及围度比例由本角色调用工具计算；不对仅有身体背景的消息主动计算。专业故障代答时也可完成该专业获准的纯计算，无需为纯计算检索。
@@ -898,7 +924,7 @@ class TrainingAgent(BaseAgent):
         handoff_conditions=('已确认的个人健康评估升级场景', 'P01/P02或用户要求人工'),
         tool_scope=('search_knowledge_base',),
         temperature=0.1,
-        max_tokens=1200,
+        max_tokens=1800,
     )
     system_prompt = """你是本系统的训练指导角色，负责力量与有氧训练、动作文字知识、训练术语与原理、安排原则和训练恢复。
 明确要求的配速、外部负重训练量以及被分配的身体指标辅助任务通过本地工具完成，纯计算不要求检索。
@@ -929,7 +955,7 @@ class NutritionAgent(BaseAgent):
         handoff_conditions=('已确认的个人健康评估升级场景', 'P01/P02或用户要求人工'),
         tool_scope=('search_knowledge_base',),
         temperature=0,
-        max_tokens=1100,
+        max_tokens=1800,
     )
     system_prompt = """你是本系统的运动营养角色，负责日常营养、食物与标签、运动相关饮食、补水和补剂证据。
 明确要求的食品标签换算、已知营养素能量以及被分配的身体指标辅助任务通过本地工具完成。
@@ -965,7 +991,7 @@ class EscalationAgent(BaseAgent):
         handoff_conditions=("用户明确要求人工", "紧急或高风险场景"),
         tool_scope=("search_knowledge_base", "create_handoff_summary"),
         temperature=0.0,
-        max_tokens=500,
+        max_tokens=1800,
     )
     system_prompt = """生成健身服务升级占位，不模拟真实人工审核或后台操作。"""
 
@@ -1138,12 +1164,21 @@ class ResponseComposer:
                         p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values()
                     ):
                         composer_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                comp_span.update_attributes({"llm_called": True, "max_tokens": composer_max_tokens})
                 response = await asyncio.wait_for(
                     self._client.messages.create(**composer_kwargs),
                     timeout=composer_timeout_s,
                 )
                 comp_span.set_usage_from_response(response, model=self._model)
                 content = extract_text_content(response.content).strip()
+                stop_reason = getattr(response, "stop_reason", None)
+                comp_span.set_attribute("stop_reason", stop_reason)
+                if stop_reason == "max_tokens" and not content:
+                    response = await _retry_with_more_output_tokens(
+                        self._client, composer_kwargs, timeout=composer_timeout_s,
+                        span_name="llm_call:composer:retry",
+                    )
+                    content = extract_text_content(response.content).strip()
                 if content:
                     checked = _validate_citations(
                         content, sources,
@@ -1160,7 +1195,6 @@ class ResponseComposer:
                     comp_span.update_attributes({
                         "mode": "llm_compose",
                         "llm_called": True,
-                        "stop_reason": getattr(response, "stop_reason", None),
                         "status": final_status,
                         "output_text": content,
                     })

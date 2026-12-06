@@ -1,8 +1,10 @@
 import asyncio
 import pytest
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from agents.agent_orchestrator import (
+    AgentCallError,
     AgentProfile,
     AgentResponse,
     AgentType,
@@ -299,6 +301,68 @@ def test_composer_disables_thinking_and_uses_larger_token_budget():
     assert call["max_tokens"] >= 2000
     assert call.get("extra_body") == {"thinking": {"type": "disabled"}}
     assert "互相推辞" in call["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("second_text,second_stop,status", [
+    ("重试后返回完整回答。", "end_turn", "success"),
+    ("重试后返回部分回答。", "max_tokens", "partial"),
+    ("", "max_tokens", "failed"),
+])
+def test_agent_retries_empty_max_tokens_once_with_only_the_budget_changed(second_text, second_stop, status):
+    from monitor.tracing import RequestTrace, trace_context
+
+    client = FakeClient()
+    client.messages.create = AsyncMock(side_effect=[
+        SimpleNamespace(content=[{"type": "thinking", "thinking": "runtime"}], stop_reason="max_tokens",
+                        usage=SimpleNamespace(input_tokens=80, output_tokens=900)),
+        SimpleNamespace(content=[{"type": "text", "text": second_text}], stop_reason=second_stop,
+                        usage=SimpleNamespace(input_tokens=80, output_tokens=66)),
+    ])
+    agent = GeneralAgent(client, "test-model")
+    req = make_request(message="你好，今天想聊聊。", intent=IntentCategory.GREETING,
+                       intent_group="general", entities={})
+    trace = RequestTrace(request_id="length-retry")
+    with trace_context(trace):
+        if status == "failed":
+            with pytest.raises(AgentCallError, match="模型未返回有效回复"):
+                asyncio.run(agent._call_llm(req))
+        else:
+            result = asyncio.run(agent._call_llm(req))
+            assert (result.content, result.status) == (second_text, status)
+    first, second = (call.kwargs for call in client.messages.create.await_args_list)
+    assert second == {**first, "max_tokens": 2 * agent.profile.max_tokens}
+    spans = [span for span in trace.to_dict()["spans"] if span["kind"] == "llm_call"]
+    assert [(span["attributes"]["stop_reason"], span["output_tokens"]) for span in spans] == [
+        ("max_tokens", 900), (second_stop, 66),
+    ]
+    assert [span["attributes"]["max_tokens"] for span in spans] == [first["max_tokens"], second["max_tokens"]]
+
+
+@pytest.mark.parametrize("first_text,second_text,expected_status", [
+    ("汇总已有一段内容。", None, "partial"),
+    ("", "重试后返回完整汇总。", "success"),
+    ("", "", "success"),
+])
+def test_composer_returns_truncated_text_or_retries_empty_max_tokens(first_text, second_text, expected_status):
+    client = FakeClient()
+    replies = [SimpleNamespace(content=[first_text], stop_reason="max_tokens")]
+    if second_text is not None:
+        replies.append(SimpleNamespace(content=[second_text], stop_reason="end_turn" if second_text else "max_tokens"))
+    client.messages.create = AsyncMock(side_effect=replies)
+    composer = ResponseComposer(client, "test-model")
+    responses = [
+        AgentResponse(AgentType.TRAINING, "训练 Agent 的内容。", True),
+        AgentResponse(AgentType.NUTRITION, "营养 Agent 的内容。", True),
+    ]
+
+    result = asyncio.run(composer.compose_result(make_request(), responses))
+
+    assert result.status == expected_status
+    assert client.messages.create.await_count == len(replies)
+    if second_text is not None:
+        first, second = (call.kwargs for call in client.messages.create.await_args_list)
+        assert second == {**first, "max_tokens": 2 * first["max_tokens"]}
+    assert result.content == (first_text or second_text or "训练 Agent 的内容。\n\n补充说明：\n营养 Agent 的内容。")
 
 
 def test_parallel_collaboration_injects_anti_disclaimer_note_and_restraint_prompt():

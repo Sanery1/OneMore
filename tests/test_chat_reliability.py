@@ -113,6 +113,7 @@ async def test_chat_carries_retrieved_parent_from_the_tool_trace(services, monke
     assert validation["attributes"]["verbatim_passed"] == 1
     assert validation["attributes"]["verbatim_total"] == 2
     assert validation["attributes"]["dropped_fragments"] == 1
+    assert validation["attributes"]["dropped_fragment_samples"] == [f"，并且「{excerpt}」[1]"]
     assert validation["attributes"]["verbatim_failed_samples"] == [f"[999] {failed_quote}"]
     assert validation["attributes"]["context_utilization"] == 1.0
     assert "「" not in result["response"] and excerpt not in result["response"]

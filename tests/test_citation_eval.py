@@ -84,15 +84,26 @@ async def test_capture_fetches_only_the_requested_trace_and_keeps_citation_spans
             {"kind": "citation_validation", "attributes": {
                 "verbatim_passed": 1, "verbatim_total": 1, "context_utilization": .5,
             }},
+            {"kind": "llm_call", "name": "llm_call:training#1", "output_tokens": 1200,
+             "input_tokens": 980, "attributes": {
+                 "stop_reason": "max_tokens", "max_tokens": 1200, "output_text": "internal text",
+             }},
+            {"kind": "composer", "name": "response_composer", "attributes": {"llm_called": False}},
+            {"kind": "composer", "name": "response_composer", "output_tokens": 360,
+             "attributes": {"llm_called": True, "stop_reason": "end_turn"}},
         ]}})
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://test") as client:
         captured = await capture_suite(
             client, {"cases": [{"case_id": "A", "query": "测试"}]}, fetch_trace=True
         )
-    trace, = captured["cases"][0]["trace"]
+    trace, call, composer = captured["cases"][0]["trace"]
     assert trace["kind"] == "citation_validation"
     assert trace["attributes"]["verbatim_passed"] == 1
+    assert call == {"name": "llm_call:training#1", "kind": "llm_call", "stop_reason": "max_tokens",
+                    "output_tokens": 1200}
+    assert composer == {"name": "response_composer", "kind": "composer", "stop_reason": "end_turn",
+                        "output_tokens": 360}
 
 
 @pytest.mark.asyncio

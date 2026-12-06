@@ -62,9 +62,19 @@ async def capture_suite(
             else:
                 result["trace_http_status"] = trace_response.status_code
         if trace is not None:
-            result["trace"] = [
-                span for span in trace.get("spans", []) if span["kind"] in {"citation_validation", "evidence_gate"}
-            ]
+            spans = []
+            for span in trace.get("spans", []):
+                kind = span["kind"]
+                if kind in {"citation_validation", "evidence_gate"}:
+                    spans.append(span)
+                elif kind == "llm_call" or (kind == "composer" and span["attributes"].get("llm_called")):
+                    spans.append({
+                        "name": span["name"],
+                        "kind": kind,
+                        "stop_reason": span["attributes"].get("stop_reason"),
+                        "output_tokens": span.get("output_tokens"),
+                    })
+            result["trace"] = spans
         return result
 
     rows = []
