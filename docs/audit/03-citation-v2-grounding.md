@@ -1,5 +1,7 @@
 # citation_v2 落点报告
 
+第 4 轮引文忠实度验收和后续裁判对照见 [人工标注报告](../../bench/results/citation-v2/report.md#引用忠实度人工标注) 与 [裁判评审交接](../../bench/results/citation-v2/judge-comparison/handoff.md)。
+
 | 分级 | case_id | 父块 | 章节 | 逐字依据句 |
 --- | --- | --- | --- | ---
 | supported | CS2_A01 | 基础肌动学:p2 | 基础肌动学（第4版） > 第3章 骨骼肌的结构与功能 > 向心收缩 | 当肌肉产生作用力且长度同时缩短时，就会发生向心收缩，使肌肉近端和远端附着点之间的距离缩短。 |

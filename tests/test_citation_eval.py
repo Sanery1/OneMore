@@ -30,6 +30,25 @@ def test_citation_metrics_count_occurrences_and_keep_separate_denominators():
         score(suite, captured, reviews)
 
 
+def test_uncertain_citations_preserve_positions_without_entering_the_denominator():
+    suite = {"cases": [{"case_id": "A", "type": "supported", "expected_doc_ids": ["parent"]}]}
+    answer = {
+        "response": "第一条。[1] 第二条。[2]", "status": "success", "abstained": False,
+        "sources": [{"index": 1, "parent_id": "parent"}, {"index": 2, "parent_id": "parent"}],
+    }
+    captured = {"cases": [{"case_id": "A", "response": answer}]}
+    review = {"response_sha256": review_hash(answer), "supports_claim": [True, "uncertain"]}
+    result = score(suite, captured, {"cases": {"A": review}})
+    assert result["citation_accuracy"] == (1, 1)
+    assert result["uncertain_citations"] == 1
+    assert result["case_pass"] == {"A": None}
+
+    for invalid in ([True], [True, None], [True, 0]):
+        review["supports_claim"] = invalid
+        with pytest.raises(ValueError, match="one boolean or uncertain label"):
+            score(suite, captured, {"cases": {"A": review}})
+
+
 def test_trace_metrics_ignores_v1_spans_without_verbatim_fields():
     from bench.citation_eval import trace_metrics
 

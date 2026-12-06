@@ -18,6 +18,7 @@ from core.citations import ABSTAIN_TEXT, REFERENCE
 
 SUITE = ROOT / "data/eval/suites/citation_v1.json"
 RESULTS = ROOT / "bench/results/citation-v1"
+UNCERTAIN = "uncertain"
 
 
 def read_json(path: Path) -> dict:
@@ -82,6 +83,7 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
         raise ValueError("Citation reviews must match the frozen case set exactly")
 
     correct_citations = total_citations = correct_refusals = negative = false_refusals = positive = 0
+    uncertain_citations = 0
     outcomes = {}
     for case_id, case in cases.items():
         response, review = rows[case_id], reviews[case_id]
@@ -90,10 +92,12 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
         sources = {str(source["index"]): source for source in response["sources"]}
         occurrences = [match[1] for match in REFERENCE.finditer(response["response"]) if match[1] in sources]
         labels = review["supports_claim"]
-        if len(labels) != len(occurrences) or any(type(label) is not bool for label in labels):
-            raise ValueError(f"{case_id}: source review needs one boolean label per valid citation occurrence")
-        total_citations += len(labels)
-        correct_citations += sum(labels)
+        if len(labels) != len(occurrences) or any(type(label) is not bool and label != UNCERTAIN for label in labels):
+            raise ValueError(f"{case_id}: source review needs one boolean or uncertain label per valid citation occurrence")
+        uncertain = labels.count(UNCERTAIN)
+        uncertain_citations += uncertain
+        total_citations += len(labels) - uncertain
+        correct_citations += sum(label is True for label in labels)
         if case["type"] == "unsupported":
             negative += 1
             passed = (response["abstained"] and response["status"] == "abstained" and not occurrences
@@ -105,13 +109,14 @@ def score(suite: dict, captured: dict, annotations: dict) -> dict:
             expected_parents = set(case["expected_doc_ids"])
             expected_headings = set(case.get("expected_heading_paths", []))
             passed = response["status"] == "success" and bool(occurrences) and all(
-                label and sources[index]["parent_id"] in expected_parents
+                label is not False and sources[index]["parent_id"] in expected_parents
                 and (not expected_headings or sources[index]["heading_path"] in expected_headings)
                 for index, label in zip(occurrences, labels, strict=True)
             )
-        outcomes[case_id] = bool(passed)
+        outcomes[case_id] = None if passed and uncertain else bool(passed)
 
     return {"citation_accuracy": (correct_citations, total_citations),
+            "uncertain_citations": uncertain_citations,
             "correct_abstention_rate": (correct_refusals, negative),
             "false_abstention_rate": (false_refusals, positive), "case_pass": outcomes}
 
@@ -240,7 +245,13 @@ def main() -> None:
         hits, total = result[key]
         percentage = f"{hits / total:.2%}" if total else "未定义"
         print(f"{label} {hits}/{total} = {percentage}")
-    print(f"逐题验收 {sum(result['case_pass'].values())}/{len(result['case_pass'])}")
+    if result["uncertain_citations"]:
+        print(f"不确定引用 {result['uncertain_citations']} 条")
+    outcomes = result["case_pass"].values()
+    pending = sum(passed is None for passed in outcomes)
+    print(f"逐题验收 {sum(passed is True for passed in outcomes)}/{len(outcomes) - pending}")
+    if pending:
+        print(f"逐题验收待定 {pending} 题")
     print(f"标注来源 {annotations['review']}")
     print_capture_metrics(suite, captured)
 
